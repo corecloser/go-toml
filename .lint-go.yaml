@@ -87,7 +87,7 @@ golangci:
               # every file call tomlfmt makes (book: xos replaces os)
               - github.com/forkcloser/go-xos
               # its atomic file write, which tomlfmt formats in place with
-              - github.com/mycophonic/primordium/filesystem
+              - github.com/forkcloser/go-filesystem
               # the JSON Schema validator schemas delegate to
               - github.com/santhosh-tekuri/jsonschema/v6
               # the validator's message printer, which it requires itself
