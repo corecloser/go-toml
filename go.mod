@@ -3,7 +3,7 @@ module github.com/forkcloser/go-toml
 go 1.27.0
 
 require (
-	github.com/forkcloser/go-filesystem v0.0.0-20261213083509-9c1909d6d138
+	github.com/forkcloser/go-filesystem v0.0.0-20261214003321-c296dd046f98
 	github.com/forkcloser/go-xos v1.0.0-rc.1
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
