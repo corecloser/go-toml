@@ -9,8 +9,7 @@ import (
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-
-	"github.com/forkcloser/go-xos"
+	"go.farcloser.world/xos"
 )
 
 // ErrInvalid is wrapped by the error about a file that is not a JSON Schema, or

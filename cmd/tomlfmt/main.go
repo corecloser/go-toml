@@ -27,8 +27,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"go.farcloser.world/xos"
+
 	"github.com/forkcloser/go-filesystem"
-	"github.com/forkcloser/go-xos"
 
 	"github.com/forkcloser/go-toml"
 	"github.com/forkcloser/go-toml/internal/diff"
