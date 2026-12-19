@@ -6,7 +6,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/toml-lang/toml-test/v2 v2.2.0
-	go.farcloser.world/filesystem v0.0.0-20261219193402-ff475135b825
+	go.farcloser.world/filesystem v0.0.0-20261219205646-f9554e278a01
 	go.farcloser.world/xos v1.0.0-rc.1.0.20261218041943-1ef59e0080c0
 	golang.org/x/text v0.45.0
 )
