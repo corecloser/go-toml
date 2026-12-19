@@ -1,0 +1,10 @@
+description: "TOML 1.1 for Go: strict decoding, byte-preserving edits, and a canonical formatter (tomlfmt)"
+topics:
+  - cli
+  - formatter
+  - go
+  - golang
+  - json-schema
+  - toml
+  - toml-parser
+  - tomlfmt
