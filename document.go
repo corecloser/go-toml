@@ -8,8 +8,8 @@ import (
 
 	gotoml "github.com/pelletier/go-toml/v2"
 
-	"github.com/forkcloser/go-toml/internal/position"
-	"github.com/forkcloser/go-toml/internal/syntax"
+	"go.farcloser.world/toml/internal/position"
+	"go.farcloser.world/toml/internal/syntax"
 )
 
 // LocalDate is a TOML local date, as decoded into an untyped value ([any] or a map).

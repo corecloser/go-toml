@@ -11,7 +11,7 @@ import (
 	gotoml "github.com/pelletier/go-toml/v2"
 	tomltest "github.com/toml-lang/toml-test/v2"
 
-	"github.com/forkcloser/go-toml"
+	"go.farcloser.world/toml"
 )
 
 // seed adds every TOML case of toml-test to the corpus.

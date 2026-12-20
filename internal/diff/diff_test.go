@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-toml/internal/diff"
+	"go.farcloser.world/toml/internal/diff"
 )
 
 func TestUnified(t *testing.T) {

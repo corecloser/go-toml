@@ -11,7 +11,7 @@ import (
 
 	gotoml "github.com/pelletier/go-toml/v2"
 
-	"github.com/forkcloser/go-toml"
+	"go.farcloser.world/toml"
 )
 
 type editCase struct {

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/forkcloser/go-toml/internal/schema"
+	"go.farcloser.world/toml/internal/schema"
 )
 
 var (
@@ -16,7 +16,7 @@ var (
 	ErrDecode = errors.New("TOML does not fit the value")
 	// ErrInternal is wrapped by an error that is a bug in this package, not a fault of
 	// the input: the syntax tree failing on a document the decoder accepted.
-	ErrInternal = errors.New("internal error in github.com/forkcloser/go-toml")
+	ErrInternal = errors.New("internal error in go.farcloser.world/toml")
 	// ErrSchema is wrapped by the error about a file [LoadSchema] cannot use: not a
 	// JSON Schema, or with an annotation this package cannot apply.
 	ErrSchema = schema.ErrInvalid

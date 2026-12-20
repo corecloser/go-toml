@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-toml"
+	"go.farcloser.world/toml"
 )
 
 // TestOrderGolden holds key ordering to an input and the output it must give, in

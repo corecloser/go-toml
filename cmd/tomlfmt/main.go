@@ -30,8 +30,8 @@ import (
 	"go.farcloser.world/filesystem"
 	"go.farcloser.world/xos"
 
-	"github.com/forkcloser/go-toml"
-	"github.com/forkcloser/go-toml/internal/diff"
+	"go.farcloser.world/toml"
+	"go.farcloser.world/toml/internal/diff"
 )
 
 const (

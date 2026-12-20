@@ -10,7 +10,7 @@ import (
 
 	tomltest "github.com/toml-lang/toml-test/v2"
 
-	"github.com/forkcloser/go-toml"
+	"go.farcloser.world/toml"
 )
 
 // formatted parses input, formats it, and checks the result is a fixed point.

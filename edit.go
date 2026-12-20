@@ -10,11 +10,11 @@ import (
 
 	gotoml "github.com/pelletier/go-toml/v2"
 
-	"github.com/forkcloser/go-toml/internal/edit"
-	"github.com/forkcloser/go-toml/internal/format"
-	"github.com/forkcloser/go-toml/internal/order"
-	"github.com/forkcloser/go-toml/internal/render"
-	"github.com/forkcloser/go-toml/internal/syntax"
+	"go.farcloser.world/toml/internal/edit"
+	"go.farcloser.world/toml/internal/format"
+	"go.farcloser.world/toml/internal/order"
+	"go.farcloser.world/toml/internal/render"
+	"go.farcloser.world/toml/internal/syntax"
 )
 
 var (

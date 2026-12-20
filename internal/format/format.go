@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/forkcloser/go-toml/internal/syntax"
+	"go.farcloser.world/toml/internal/syntax"
 )
 
 // width is the column a collection on one line may reach.

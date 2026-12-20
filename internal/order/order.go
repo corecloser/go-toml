@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/forkcloser/go-toml/internal/syntax"
+	"go.farcloser.world/toml/internal/syntax"
 )
 
 // Sorter returns keys, the distinct first parts of keys written together in the table

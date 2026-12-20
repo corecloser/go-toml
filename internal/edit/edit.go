@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/forkcloser/go-toml/internal/order"
-	"github.com/forkcloser/go-toml/internal/syntax"
+	"go.farcloser.world/toml/internal/order"
+	"go.farcloser.world/toml/internal/syntax"
 )
 
 // Exact returns the value written exactly at path: a key-value's value, or an

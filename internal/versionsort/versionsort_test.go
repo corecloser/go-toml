@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/forkcloser/go-toml/internal/versionsort"
+	"go.farcloser.world/toml/internal/versionsort"
 )
 
 // TestStyleGuideOrder holds Compare to the example the style guide gives, in the
