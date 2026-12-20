@@ -8,8 +8,8 @@ github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57Hu
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
 github.com/toml-lang/toml-test/v2 v2.2.0 h1:q3ELZu7oPnpl9TClC6OOcAccXwj+jwAyFP8WvzBdK1M=
 github.com/toml-lang/toml-test/v2 v2.2.0/go.mod h1:TQdjhQItoZ0R+OODNiHUuxxxErtaE0Xsod2ENZbMvxI=
-go.farcloser.world/filesystem v0.0.0-20261219205646-f9554e278a01 h1:xB3ko0I/Jof2d+2m48eYmrDB+6EU3JZ2zpI01aI/A7c=
-go.farcloser.world/filesystem v0.0.0-20261219205646-f9554e278a01/go.mod h1:Vp0aB3SmkdVXyOQlYTw4wL7lPsYlUdpjm3peXaYUPD8=
+go.farcloser.world/filesystem v0.0.0-20261220000100-29b351ea5079 h1:4MOblgZmiXDBHuio4G744ldXm861+FmXlZjjj/nYK4k=
+go.farcloser.world/filesystem v0.0.0-20261220000100-29b351ea5079/go.mod h1:Vp0aB3SmkdVXyOQlYTw4wL7lPsYlUdpjm3peXaYUPD8=
 go.farcloser.world/xos v1.0.0-rc.1.0.20261218041943-1ef59e0080c0 h1:DL5YPHoAlX47iRn38E7ZqdP1nt33jXLuaVlvaEqJAQE=
 go.farcloser.world/xos v1.0.0-rc.1.0.20261218041943-1ef59e0080c0/go.mod h1:CH9tTFShDzeq7K91bYqsfW48+ntwInBbFcEJuBPWyBI=
 golang.org/x/text v0.45.0 h1:cld7bVBlRl50y3P0xk8sJHwwJGrV9w1Nl2dBJV9SHvs=
