@@ -7,7 +7,7 @@ TOML file, as a limen lint and fix lane.
 
 ## Repository and layout
 
-- Repository `forkcloser/go-toml`, module `github.com/forkcloser/go-toml`, under the
+- Repository `corecloser/go-toml`, module `go.farcloser.world/toml`, under the
   fleet's tooling (limen) like every other repository.
 - The repository root (package `toml`): the library. `cmd/tomlfmt/`: the command.
 - Go, the book's baseline `go` directive; `go.farcloser.world/xos` for every file

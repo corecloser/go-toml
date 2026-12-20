@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# goreleaser — https://goreleaser.com — the tomlfmt binary, the command of github.com/forkcloser/go-toml.
+# goreleaser — https://goreleaser.com — the tomlfmt binary, the command of go.farcloser.world/toml.
 # Local dry-run: `just do release --local --dry-run` (no tag, no publish,
 # artifacts under .build/). Real release: `just do release vX.Y.Z`.
 version: 2

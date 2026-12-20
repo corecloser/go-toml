@@ -9,8 +9,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/forkcloser/go-toml/internal/order"
-	"github.com/forkcloser/go-toml/internal/versionsort"
+	"go.farcloser.world/toml/internal/order"
+	"go.farcloser.world/toml/internal/versionsort"
 )
 
 var (

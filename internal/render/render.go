@@ -15,8 +15,8 @@ import (
 
 	gotoml "github.com/pelletier/go-toml/v2"
 
-	"github.com/forkcloser/go-toml/internal/format"
-	"github.com/forkcloser/go-toml/internal/syntax"
+	"go.farcloser.world/toml/internal/format"
+	"go.farcloser.world/toml/internal/syntax"
 )
 
 // ErrValue is wrapped by the error about a Go value TOML cannot hold.

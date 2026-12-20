@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/forkcloser/go-toml/internal/syntax"
+	"go.farcloser.world/toml/internal/syntax"
 )
 
 // Splice replaces the bytes from Start to End with Text.

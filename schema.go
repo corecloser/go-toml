@@ -7,8 +7,8 @@ import (
 
 	gotoml "github.com/pelletier/go-toml/v2"
 
-	"github.com/forkcloser/go-toml/internal/locate"
-	"github.com/forkcloser/go-toml/internal/schema"
+	"go.farcloser.world/toml/internal/locate"
+	"go.farcloser.world/toml/internal/schema"
 )
 
 // Schema is a JSON Schema (draft 2020-12, or the draft its $schema names) for a TOML

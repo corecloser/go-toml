@@ -6,8 +6,8 @@ import (
 
 	gotoml "github.com/pelletier/go-toml/v2"
 
-	"github.com/forkcloser/go-toml/internal/format"
-	"github.com/forkcloser/go-toml/internal/order"
+	"go.farcloser.world/toml/internal/format"
+	"go.farcloser.world/toml/internal/order"
 )
 
 // Option changes what [Document.Format] does.

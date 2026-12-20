@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-toml"
+	"go.farcloser.world/toml"
 )
 
 // TestParseRoundTripAtEndOfInput covers what toml-test's valid cases do not: a

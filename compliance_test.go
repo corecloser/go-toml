@@ -13,7 +13,7 @@ import (
 
 	tomltest "github.com/toml-lang/toml-test/v2"
 
-	"github.com/forkcloser/go-toml"
+	"go.farcloser.world/toml"
 )
 
 // suiteDecoder is the decoder toml-test's runner drives: it parses each case,
@@ -22,7 +22,7 @@ import (
 type suiteDecoder struct{}
 
 func (suiteDecoder) Cmd() []string {
-	return []string{"github.com/forkcloser/go-toml"}
+	return []string{"go.farcloser.world/toml"}
 }
 
 // Run answers a parse or decode failure as the case's output, which is what the suite

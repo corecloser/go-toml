@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/forkcloser/go-toml/internal/schema"
+	"go.farcloser.world/toml/internal/schema"
 )
 
 // The meaning of an edit: what the document, decoded, holds after it. Each edit is

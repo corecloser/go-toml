@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/forkcloser/go-toml"
+	"go.farcloser.world/toml"
 )
 
 type inner struct {

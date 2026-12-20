@@ -1,4 +1,4 @@
-module github.com/forkcloser/go-toml
+module go.farcloser.world/toml
 
 go 1.27.0
 

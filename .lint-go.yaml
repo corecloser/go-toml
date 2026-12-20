@@ -77,7 +77,7 @@ golangci:
       wrapcheck:
         # this module's own packages: their errors carry their context already
         ignore-package-globs:
-          - github.com/forkcloser/go-toml/*
+          - go.farcloser.world/toml/*
       depguard:
         rules:
           main:
