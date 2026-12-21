@@ -4,9 +4,11 @@ github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdD
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57HuXjmddZPjrls/28=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
-go.farcloser.world/filesystem v0.0.0-20261220203248-2ace80c5b8cd h1:+gh4eTgpGpYWDhfwq49WJvBoCIZy6bc+whDJ8ZkOrt8=
-go.farcloser.world/filesystem v0.0.0-20261220203248-2ace80c5b8cd/go.mod h1:Vp0aB3SmkdVXyOQlYTw4wL7lPsYlUdpjm3peXaYUPD8=
+go.farcloser.world/filesystem v0.0.0-20261220233710-6ae5b8e6dd73 h1:rEvo28C078hNDEoLleU1rzgLOpyzyzPaXXeFWIjxWpU=
+go.farcloser.world/filesystem v0.0.0-20261220233710-6ae5b8e6dd73/go.mod h1:Vp0aB3SmkdVXyOQlYTw4wL7lPsYlUdpjm3peXaYUPD8=
 go.farcloser.world/xos v1.0.0-rc.1.0.20261218041943-1ef59e0080c0 h1:DL5YPHoAlX47iRn38E7ZqdP1nt33jXLuaVlvaEqJAQE=
 go.farcloser.world/xos v1.0.0-rc.1.0.20261218041943-1ef59e0080c0/go.mod h1:CH9tTFShDzeq7K91bYqsfW48+ntwInBbFcEJuBPWyBI=
+golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
+golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
 golang.org/x/text v0.45.0 h1:cld7bVBlRl50y3P0xk8sJHwwJGrV9w1Nl2dBJV9SHvs=
 golang.org/x/text v0.45.0/go.mod h1:HyjXI45nxFL2/k49Jgo8aVuS9htpab6JRFtRaNntmaU=
