@@ -705,3 +705,26 @@ func TestEditsAreFormatted(t *testing.T) {
 		t.Fatalf("the edits wrote\n%s\nwant\n%s", doc.Bytes(), want)
 	}
 }
+
+// located is a value of a decoded document and its path.
+type located struct {
+	path  toml.Path
+	value any
+}
+
+// paths returns every value a decoded document holds, tables and arrays included,
+// the root left out.
+func paths(value any, at toml.Path, into *[]located) {
+	switch container := value.(type) {
+	case map[string]any:
+		for key, member := range container {
+			*into = append(*into, located{path: at.Key(key), value: member})
+			paths(member, at.Key(key), into)
+		}
+	case []any:
+		for i, element := range container {
+			*into = append(*into, located{path: at.Index(i), value: element})
+			paths(element, at.Index(i), into)
+		}
+	}
+}

@@ -1,4 +1,4 @@
-package toml_test
+package suite_test
 
 import (
 	"context"

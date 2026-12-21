@@ -2,13 +2,10 @@ package toml_test
 
 import (
 	"bytes"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	tomltest "github.com/toml-lang/toml-test/v2"
 
 	"go.farcloser.world/toml"
 )
@@ -78,40 +75,6 @@ func TestFormatGolden(t *testing.T) {
 				t.Fatalf("Format:\n%s\nwant:\n%s", got, want)
 			}
 		})
-	}
-}
-
-// TestFormatSuite formats every valid case of toml-test: the result must mean the same
-// (Format checks it) and be a fixed point.
-func TestFormatSuite(t *testing.T) {
-	t.Parallel()
-
-	cases := tomltest.TestCases()
-
-	err := fs.WalkDir(cases, "valid", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".toml") {
-			return err
-		}
-
-		input, err := fs.ReadFile(cases, path)
-		if err != nil {
-			return err
-		}
-
-		if _, err := toml.Parse(input); err != nil {
-			return nil //nolint:nilerr // a case of a TOML version this package does not read
-		}
-
-		t.Run(path, func(t *testing.T) {
-			t.Parallel()
-
-			formatted(t, input)
-		})
-
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk the suite: %v", err)
 	}
 }
 

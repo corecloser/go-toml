@@ -16,7 +16,8 @@ TOML file, as a limen lint and fix lane.
   `santhosh-tekuri/jsonschema/v6` (validation), with `golang.org/x/text`, which
   jsonschema requires, for its messages; any other is argued in the pull request
   that adds it. Tests also use `toml-lang/toml-test/v2`, the official
-  suite, which embeds its cases.
+  suite, which embeds its cases: those tests are a module of their own,
+  `internal/suite/`, so that the library's `go.mod` does not require it.
 
 ## The library
 
