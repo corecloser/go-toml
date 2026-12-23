@@ -34,4 +34,6 @@ doc.Delete(toml.Key("tools", "query"))                          // its sections 
 ```
 
 A file whose first line is `#:schema <path>` names its own schema, relative to it.
-[docs/SPEC.md](docs/SPEC.md) is the specification.
+On Windows a schema is read only from a path on a drive letter. A share
+(`\\host\share`) is refused, the file's own or the working directory's included, and
+so are the `\\?\` and `\\.\` forms. [docs/SPEC.md](docs/SPEC.md) is the specification.
