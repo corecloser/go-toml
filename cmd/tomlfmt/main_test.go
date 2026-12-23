@@ -122,6 +122,102 @@ func TestFileInPlace(t *testing.T) {
 	}
 }
 
+// TestFileBehindALink holds tomlfmt to writing the file a symbolic link names, and
+// to leaving the link a link: one beside the file, one in another directory that
+// names it by a relative path, and one that names another link.
+func TestFileBehindALink(t *testing.T) {
+	t.Parallel()
+
+	path := writeFile(t, unformatted, 0o640)
+	dir := filepath.Dir(path)
+
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatalf("chmod %s: %v", path, err)
+	}
+
+	elsewhere := filepath.Join(dir, "elsewhere")
+	if err := os.Mkdir(elsewhere, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	links := map[string]string{
+		filepath.Join(dir, "beside.toml"):         filepath.Base(path),
+		filepath.Join(elsewhere, "relative.toml"): filepath.Join("..", filepath.Base(path)),
+		filepath.Join(elsewhere, "chained.toml"):  filepath.Join("..", "beside.toml"),
+	}
+
+	for link, target := range links {
+		if err := os.Symlink(target, link); err != nil {
+			// Windows lets only some accounts make a link.
+			t.Skipf("no symbolic link can be made here: %v", err)
+		}
+	}
+
+	for link := range links {
+		if err := os.WriteFile(path, []byte(unformatted), 0o640); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := tomlfmt(t, "", "--check", link); got.code != exitDifferent {
+			t.Fatalf("tomlfmt --check %s = %+v, want exit 1", link, got)
+		}
+
+		if got := tomlfmt(t, "", link); got.code != exitDone || got.stdout != "" || got.stderr != "" {
+			t.Fatalf("tomlfmt %s = %+v, want exit 0 and no output", link, got)
+		}
+
+		if content := readFile(t, path); content != canonical {
+			t.Fatalf("after tomlfmt %s the file holds %q, want %q", link, content, canonical)
+		}
+
+		for each := range links {
+			if info, err := os.Lstat(each); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("after tomlfmt %s, %s is no longer a link: %v, %v", link, each, info, err)
+			}
+		}
+
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			t.Fatalf("after tomlfmt %s the file is no regular file: %v, %v", link, info, err)
+		}
+
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
+			t.Fatalf("after tomlfmt %s the file's mode is %v, want it kept at 0640", link, info.Mode().Perm())
+		}
+	}
+
+	// A file reached through a linked directory is no link itself, and is
+	// written at the name given.
+	through := filepath.Join(elsewhere, "through")
+	if err := os.Symlink(dir, through); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(unformatted), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	under := filepath.Join(through, filepath.Base(path))
+	if got := tomlfmt(t, "", under); got.code != exitDone || got.stdout != "" || got.stderr != "" {
+		t.Fatalf("tomlfmt %s = %+v, want exit 0 and no output", under, got)
+	}
+
+	if content := readFile(t, path); content != canonical {
+		t.Fatalf("after tomlfmt %s the file holds %q, want %q", under, content, canonical)
+	}
+
+	if info, err := os.Lstat(through); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("after tomlfmt %s, %s is no longer a link: %v, %v", under, through, info, err)
+	}
+
+	for _, where := range []string{dir, elsewhere} {
+		entries, err := os.ReadDir(where)
+		if err != nil || len(entries) > 3 {
+			t.Fatalf("%s holds %d entries (%v), want nothing left behind", where, len(entries), err)
+		}
+	}
+}
+
 func TestCheck(t *testing.T) {
 	t.Parallel()
 
