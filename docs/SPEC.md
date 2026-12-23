@@ -75,7 +75,8 @@ TOML file, as a limen lint and fix lane.
 - **Schemas.** `LoadSchema(path)` reads a JSON Schema; `doc.Validate(schema)` returns
   nil or `Violations`, each an `Error` with key path, line and column, and against
   no schema, a nil one or the zero `Schema`, an error wrapping `ErrSchema`;
-  `doc.SchemaDirective()` returns what a `#:schema` first line names.
+  `doc.SchemaDirective()` returns what a `#:schema` first line names, blank lines
+  above it and whitespace before it left aside.
 - **Values never change.** Formatting and editing preserve meaning: the document,
   decoded by a full TOML 1.1 decoder before and after, is equal (an edit differs
   exactly by the edit). The library checks this itself on `Format` and fails rather
@@ -109,7 +110,7 @@ Decided once, with no options beyond those listed:
 
 A JSON Schema (draft 2020-12, or the draft its `$schema` names) does two things for a
 file, and only when one is given: `--schema <file>`, or a `#:schema <path>` directive
-on the file's first line, resolved relative to the file; `--schema`, the explicit
+on the file's first line that is not blank, resolved relative to the file; `--schema`, the explicit
 word, wins over the directive. A schema is a local file, and so is every file its
 references name: a directive or a reference naming a URL is an error, never a
 download. A file URL that names a host (`file://host/…`) is an error too.

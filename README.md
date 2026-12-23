@@ -33,7 +33,8 @@ doc.Append(toml.Key("include"), include)                        // an [[include]
 doc.Delete(toml.Key("tools", "query"))                          // its sections and comments
 ```
 
-A file whose first line is `#:schema <path>` names its own schema, relative to it.
+A file whose first line that is not blank is `#:schema <path>` names its own schema,
+relative to it.
 On Windows a schema is read only from a path on a drive letter. A share
 (`\\host\share`) is refused, the file's own or the working directory's included, and
 so are the `\\?\` and `\\.\` forms. [docs/SPEC.md](docs/SPEC.md) is the specification.

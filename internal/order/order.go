@@ -4,7 +4,7 @@
 // never across one, never past a table header; dotted keys sharing their first part
 // are gathered, at the place of the first, and ordered within it in turn. The
 // elements of arrays keep their order, as do table headers and a "#:schema"
-// directive on the first line.
+// directive, the first line that is not blank.
 package order
 
 import (
@@ -38,18 +38,21 @@ func Keys(root *syntax.Node, sort Sorter) *syntax.Node {
 
 	_, directive := syntax.Directive(root)
 
-	for i, current := range lines {
+	for _, current := range lines {
 		switch {
-		case i == 0 && directive:
+		case current.blank():
+			flush()
+
+			out = append(out, current.nodes)
+		case directive:
+			// The directive is the first line that is not blank, and stays it.
+			directive = false
+
 			out = append(out, current.nodes)
 		case current.header != nil:
 			flush()
 
 			section = tables.Path(current.header)
-			out = append(out, current.nodes)
-		case current.blank():
-			flush()
-
 			out = append(out, current.nodes)
 		default:
 			run = append(run, current)
