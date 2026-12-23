@@ -9,7 +9,9 @@ import (
 )
 
 var (
-	// ErrInvalid is wrapped by every error about input that is not TOML 1.1.
+	// ErrInvalid is wrapped by every error about input this package does not read:
+	// input that is not TOML 1.1, or that nests tables and arrays more than a hundred
+	// deep.
 	ErrInvalid = errors.New("invalid TOML")
 	// ErrDecode is wrapped by every error about a valid document that does not fit
 	// the Go value it is decoded into.

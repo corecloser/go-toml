@@ -31,8 +31,10 @@ var (
 	// interface or a nil map is a key left out), an unsigned integer past int64, a
 	// channel, a string that is not valid UTF-8, in the value or as a key of the path
 	// it is written at, a time in a zone that is not whole minutes from UTC, a value
-	// that holds itself. It is the error too about a time, a table or text held by an
-	// embedded interface of a type that is not exported, which nothing may read.
+	// that holds itself, a value that would leave the document with tables and arrays
+	// nested more than a hundred deep. It is the error too about a time, a table or
+	// text held by an embedded interface of a type that is not exported, which nothing
+	// may read.
 	ErrValue = render.ErrValue
 )
 
@@ -138,9 +140,8 @@ func (d *Document) Set(path Path, value any, opts ...Option) error {
 			return change.fail(err, "")
 		}
 
-		change.expected, err = setValue(change.before, path, read)
-		if err != nil {
-			return change.fail(err, "")
+		if err := change.expect(path, read); err != nil {
+			return err
 		}
 
 		return change.set(path, node)
@@ -164,8 +165,8 @@ func (d *Document) SetTable(path Path, value any, opts ...Option) error {
 			return change.fail(ErrConflict, "SetTable writes a table, not a "+kindOf(read))
 		}
 
-		if change.expected, err = setValue(change.before, path, read); err != nil {
-			return change.fail(err, "")
+		if err := change.expect(path, read); err != nil {
+			return err
 		}
 
 		return change.setTable(path, node)
@@ -194,13 +195,13 @@ func (d *Document) Append(path Path, value any, opts ...Option) error {
 		}
 
 		if found {
-			change.expected, err = setValue(change.before, path.Index(len(array)), read)
+			err = change.expect(path.Index(len(array)), read)
 		} else {
-			change.expected, err = setValue(change.before, path, []any{read})
+			err = change.expect(path, []any{read})
 		}
 
 		if err != nil {
-			return change.fail(err, "")
+			return err
 		}
 
 		return change.append(path, len(array), node, read, found)
@@ -304,6 +305,23 @@ func (e *editing) rendered(value any) (*syntax.Node, any, error) {
 	}
 
 	return render.Value(value)
+}
+
+// expect holds the edit to the document as it was with value at path, which may
+// nest no deeper than a document read does.
+func (e *editing) expect(path Path, value any) error {
+	expected, err := setValue(e.before, path, value)
+	if err != nil {
+		return e.fail(err, "")
+	}
+
+	if tooDeep(expected) {
+		return e.fail(ErrValue, errDeep)
+	}
+
+	e.expected = expected
+
+	return nil
 }
 
 func (e *editing) fail(err error, msg string) error {
