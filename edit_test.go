@@ -365,6 +365,71 @@ func TestDelete(t *testing.T) {
 	})
 }
 
+// texted is a text of its own making, which an edit writes as a string.
+type texted string
+
+func (t texted) MarshalText() ([]byte, error) { return []byte(t), nil }
+
+// lines holds a text the encoder is asked to write on several lines.
+type lines struct {
+	//revive:disable-next-line:struct-tag // go-toml's own option, which revive does not know.
+	Text string `toml:",multiline"`
+}
+
+// TestSetWritesEveryCharacter holds Set to the string it is given, whatever valid
+// characters it is made of: the ones an escape of four digits could spell among
+// them, and what looks like such an escape.
+func TestSetWritesEveryCharacter(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{
+		"a\u00ffb",
+		"\u0080\u00a0\ufffd",
+		"\U0001f600 caf\u00e9",
+		`\u00FF`,
+		`a\\u00FFb`,
+		"quoted \" \\u00FF",
+		"a\x00\x1f\x7f\tb",
+		"line\n\\u0080",
+		"ends with a backslash \\",
+		`\u00F`,
+	} {
+		for _, value := range []any{text, texted(text), map[string]any{text: text}, []string{text}} {
+			doc := parse(t, []byte("keep = 1\n"))
+
+			if err := doc.Set(toml.Key("v"), value); err != nil {
+				t.Fatalf("Set(%q as %T) = %v", text, value, err)
+			}
+
+			var read struct {
+				Keep int
+				V    any
+			}
+
+			if err := doc.Decode(&read); err != nil {
+				t.Fatalf("Decode after Set(%q): %v", text, err)
+			}
+
+			switch held := read.V.(type) {
+			case string:
+				if held != text {
+					t.Errorf("Set(%q as %T) wrote %q", text, value, held)
+				}
+			case map[string]any:
+				if held[text] != text {
+					t.Errorf("Set(%q as a member) wrote %v", text, held)
+				}
+			case []any:
+				if len(held) != 1 || held[0] != text {
+					t.Errorf("Set(%q as an element) wrote %v", text, held)
+				}
+			default:
+				t.Errorf("Set(%q as %T) wrote a %T", text, value, read.V)
+			}
+		}
+	}
+}
+
 // TestEditRefuses holds every edit to its errors, and to leaving the document as it
 // was when it fails.
 func TestEditRefuses(t *testing.T) {
@@ -428,6 +493,66 @@ func TestEditRefuses(t *testing.T) {
 			toml.ErrValue,
 		},
 		{"the root", func(d *toml.Document) error { return d.Delete(toml.Path{}) }, toml.ErrConflict},
+		{
+			"a string that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), "a\xffb") },
+			toml.ErrValue,
+		},
+		{
+			"a string that ends in half a character",
+			func(d *toml.Document) error { return d.Append(toml.Key("list"), "caf\xc3") },
+			toml.ErrValue,
+		},
+		{
+			"a string of several lines that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), "a\nb\x80") },
+			toml.ErrValue,
+		},
+		{
+			"a string written on several lines that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), lines{Text: "a\nb\xff"}) },
+			toml.ErrValue,
+		},
+		{
+			"a member whose key is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), map[string]any{"k\xff": 1}) },
+			toml.ErrValue,
+		},
+		{
+			"a table with a key that is not valid UTF-8",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("z"), map[string]int{"\xfe": 1}) },
+			toml.ErrValue,
+		},
+		{
+			"a text that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), texted("a\xffb")) },
+			toml.ErrValue,
+		},
+		{
+			"a string that is not valid UTF-8 among others",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), []any{"a", []string{"b", "\xa0"}}) },
+			toml.ErrValue,
+		},
+		{
+			"a path with a key that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("k\xff"), 1) },
+			toml.ErrValue,
+		},
+		{
+			"a path through a key that is not valid UTF-8",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("s", "k\xff", "u"), map[string]any{}) },
+			toml.ErrValue,
+		},
+		{
+			"appending at a key that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Append(toml.Key("\xff"), 1) },
+			toml.ErrValue,
+		},
+		{
+			"deleting at a key that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Delete(toml.Key("\xff")) },
+			toml.ErrNotFound,
+		},
 	}
 
 	for _, test := range cases {

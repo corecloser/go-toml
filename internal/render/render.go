@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	gotoml "github.com/pelletier/go-toml/v2"
 
@@ -22,7 +24,10 @@ import (
 // ErrValue is wrapped by the error about a Go value TOML cannot hold.
 var ErrValue = errors.New("no TOML value for it")
 
-var errNil = errors.New("nil")
+var (
+	errNil     = errors.New("nil")
+	errNotText = errors.New("a string that is not valid UTF-8")
+)
 
 // Value returns the value of v as a syntax tree, and as the decoder reads it back.
 func Value(value any) (*syntax.Node, any, error) {
@@ -50,6 +55,10 @@ func Value(value any) (*syntax.Node, any, error) {
 		return nil, nil, fmt.Errorf("%w: %w", ErrValue, err)
 	}
 
+	if replaced(root) {
+		return nil, nil, fmt.Errorf("%w: %w", ErrValue, errNotText)
+	}
+
 	for _, child := range root.Children {
 		if child.Kind == syntax.KindKeyValue {
 			return canonical(child.Value(), read), read, nil
@@ -57,6 +66,38 @@ func Value(value any) (*syntax.Node, any, error) {
 	}
 
 	return nil, nil, fmt.Errorf("%w: %w", ErrValue, errNil)
+}
+
+// replaced reports whether the encoder wrote a string, a key among them, in place
+// of one that is not valid UTF-8. It writes each byte that is no character as the
+// escape of the character of that number, and decodes as that other string; it
+// writes no character from U+0080 on as an escape otherwise.
+func replaced(node *syntax.Node) bool {
+	// The encoder writes no string on several lines inside an inline table, which
+	// is where every value it is given here goes.
+	if node.Kind != syntax.KindBasicString {
+		return slices.ContainsFunc(node.Children, replaced)
+	}
+
+	const escape = len(`\u0000`)
+
+	for place := 0; place < len(node.Text)-1; place++ {
+		if node.Text[place] != '\\' {
+			continue
+		}
+
+		if node.Text[place+1] == 'u' && place+escape <= len(node.Text) {
+			code, err := strconv.ParseUint(string(node.Text[place+2:place+escape]), 16, 16)
+			if err == nil && code >= utf8.RuneSelf {
+				return true
+			}
+		}
+
+		// What follows a backslash is not the start of an escape.
+		place++
+	}
+
+	return false
 }
 
 // canonical respells the value node, which decodes as read: its scalars and keys.

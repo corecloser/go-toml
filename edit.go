@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	gotoml "github.com/pelletier/go-toml/v2"
 
@@ -26,7 +27,8 @@ var (
 	// table, a value replacing a table written as sections.
 	ErrConflict = errors.New("the path does not fit the document")
 	// ErrValue is wrapped by the error about a Go value TOML cannot hold: nil, an
-	// unsigned integer past int64, a channel.
+	// unsigned integer past int64, a channel, a string that is not valid UTF-8, in
+	// the value or as a key of the path it is written at.
 	ErrValue = render.ErrValue
 )
 
@@ -127,7 +129,7 @@ func (p Path) parent() Path {
 // [Document.SetTable] replaces it.
 func (d *Document) Set(path Path, value any, opts ...Option) error {
 	return d.edit(path, opts, func(change *editing) error {
-		node, read, err := render.Value(value)
+		node, read, err := change.rendered(value)
 		if err != nil {
 			return change.fail(err, "")
 		}
@@ -149,7 +151,7 @@ func (d *Document) Set(path Path, value any, opts ...Option) error {
 // with an index, an array of tables' element, to replace that element.
 func (d *Document) SetTable(path Path, value any, opts ...Option) error {
 	return d.edit(path, opts, func(change *editing) error {
-		node, read, err := render.Value(value)
+		node, read, err := change.rendered(value)
 		if err != nil {
 			return change.fail(err, "")
 		}
@@ -172,7 +174,7 @@ func (d *Document) SetTable(path Path, value any, opts ...Option) error {
 // value otherwise.
 func (d *Document) Append(path Path, value any, opts ...Option) error {
 	return d.edit(path, opts, func(change *editing) error {
-		node, read, err := render.Value(value)
+		node, read, err := change.rendered(value)
 		if err != nil {
 			return change.fail(err, "")
 		}
@@ -286,6 +288,18 @@ func (d *Document) edit(path Path, opts []Option, run func(*editing) error) erro
 	d.root = after.root
 
 	return nil
+}
+
+// rendered returns value as TOML writes it and as the decoder reads it back, for an
+// edit at a path a document can spell: a key that is not valid UTF-8 is none.
+func (e *editing) rendered(value any) (*syntax.Node, any, error) {
+	for _, key := range e.path.keys() {
+		if !utf8.ValidString(key) {
+			return nil, nil, fmt.Errorf("%w: a key of the path is not valid UTF-8", ErrValue)
+		}
+	}
+
+	return render.Value(value)
 }
 
 func (e *editing) fail(err error, msg string) error {
