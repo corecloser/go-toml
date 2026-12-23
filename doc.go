@@ -20,5 +20,7 @@
 // a document by byte range at a [Path]: every byte outside the edit is kept. Each
 // edit is checked to mean what it says, the document decoded after equal to the
 // document before with the edit applied, and leaves the document as it was when it
-// fails: [ErrNotFound], [ErrConflict], [ErrValue].
+// fails: [ErrNotFound], [ErrConflict], [ErrValue]. The one difference allowed is a
+// table or an array of tables that a deletion empties and nothing writes any more:
+// it goes with what it held, as [Document.Delete] says.
 package toml

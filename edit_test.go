@@ -362,6 +362,48 @@ func TestDelete(t *testing.T) {
 			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a")) },
 			want:   "[t]\nx = 1\n",
 		},
+		{
+			name:   "leaves a table its header writes, empty",
+			source: "[t]\nx = 1\n\n[u]\ny = 1\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("t", "x")) },
+			want:   "[t]\n\n[u]\ny = 1\n",
+		},
+		{
+			name:   "leaves an inline array, empty",
+			source: "a = [1]\nb = 2\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a").Index(0)) },
+			want:   "a = []\nb = 2\n",
+		},
+		{
+			name:   "removes a table only its last dotted key wrote, under a header that stays",
+			source: "[t]\nu.x = 1\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("t", "u", "x")) },
+			want:   "[t]\n",
+		},
+		{
+			name:   "removes the tables only dotted keys wrote, each left empty",
+			source: "a.b.c = 1\nd = 2\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a", "b", "c")) },
+			want:   "d = 2\n",
+		},
+		{
+			name:   "removes a table only the header of a table under it wrote",
+			source: "[a.b]\nc = 1\n\n[d]\ne = 1\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a", "b")) },
+			want:   "[d]\ne = 1\n",
+		},
+		{
+			name:   "keeps a table that another of its tables still writes",
+			source: "[a.b]\nc = 1\n\n[a.d]\ne = 1\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a", "b")) },
+			want:   "[a.d]\ne = 1\n",
+		},
+		{
+			name:   "removes an array of tables with its last element",
+			source: "[[bin]]\nn = 1\n\n[t]\nx = 1\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("bin").Index(0)) },
+			want:   "[t]\nx = 1\n",
+		},
 	})
 }
 
