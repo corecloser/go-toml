@@ -250,13 +250,8 @@ func (d *Document) edit(path Path, opts []Option, run func(*editing) error) erro
 		return &Error{Err: ErrConflict, Msg: "the root is not a value to edit"}
 	}
 
-	var chosen options
-
-	for _, opt := range opts {
-		opt(&chosen)
-	}
-
 	src := d.Bytes()
+	root := d.tree()
 
 	var before map[string]any
 	if err := gotoml.Unmarshal(src, &before); err != nil {
@@ -266,10 +261,10 @@ func (d *Document) edit(path Path, opts []Option, run func(*editing) error) erro
 	change := &editing{
 		path:   path,
 		src:    src,
-		root:   d.root,
-		index:  edit.New(src, d.root),
+		root:   root,
+		index:  edit.New(src, root),
 		before: before,
-		schema: chosen.schema,
+		schema: chosen(opts).schema,
 	}
 
 	if err := run(change); err != nil {
@@ -362,7 +357,7 @@ func (e *editing) splice(splices []edit.Splice) {
 // sorter returns the order of keys the schema gives the document as it will be, or
 // nil.
 func (e *editing) sorter() order.Sorter {
-	if e.schema == nil {
+	if e.schema.none() {
 		return nil
 	}
 

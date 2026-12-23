@@ -14,7 +14,8 @@
 // document against it and returns [Violations], each wrapping [ErrViolation] with
 // the line, column and key of the value; [WithSchema] has [Document.Format] order
 // each table's keys by the schema's x-tombi-table-keys-order annotations. A file
-// LoadSchema cannot use is an error wrapping [ErrSchema].
+// LoadSchema cannot use is an error wrapping [ErrSchema], as is validating against
+// no schema, a nil one or the zero [Schema].
 //
 // [Document.Set], [Document.SetTable], [Document.Append] and [Document.Delete] edit
 // a document by byte range at a [Path]: every byte outside the edit is kept. Each

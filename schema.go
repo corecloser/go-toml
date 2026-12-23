@@ -2,6 +2,7 @@ package toml
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -15,9 +16,15 @@ import (
 // document: a document is validated against it, and its x-tombi-table-keys-order
 // annotations order a table's keys when formatting. A document is read as JSON reads:
 // a table is an object, a date-time, a date or a time a string, its RFC 3339 text;
-// nan and inf are not JSON numbers, and break any schema.
+// nan and inf are not JSON numbers, and break any schema. A nil *Schema is no schema,
+// as is the zero Schema: it orders nothing, and [Document.Validate] refuses it.
 type Schema struct {
 	compiled *schema.Schema
+}
+
+// none reports whether s is no schema.
+func (s *Schema) none() bool {
+	return s == nil || s.compiled == nil
 }
 
 // LoadSchema reads the schema at path, and the files its references name, relative
@@ -62,8 +69,13 @@ func (v Violations) Unwrap() []error {
 
 // Validate checks the document against a schema. It returns nil when the document is
 // valid, [Violations] when it is not, each at the key, header or element that
-// writes the value.
+// writes the value. Against no schema, a nil one or the zero [Schema], it returns an
+// error wrapping [ErrSchema]: a document nothing checked is not one found valid.
 func (d *Document) Validate(against *Schema) error {
+	if against.none() {
+		return fmt.Errorf("%w: there is no schema to validate against", ErrSchema)
+	}
+
 	instance, err := d.instance()
 	if err != nil {
 		return err
@@ -74,7 +86,7 @@ func (d *Document) Validate(against *Schema) error {
 		return nil
 	}
 
-	index := locate.New(d.root)
+	index := locate.New(d.tree())
 	violations := make(Violations, 0, len(found))
 
 	for _, v := range found {
