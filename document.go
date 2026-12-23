@@ -12,13 +12,27 @@ import (
 	"go.farcloser.world/toml/internal/syntax"
 )
 
-// LocalDate is a TOML local date, as decoded into an untyped value ([any] or a map).
+// LocalDate is a TOML local date, a day in no zone: what one decodes as into an
+// untyped value ([any] or a map), and what an edit writes as one. Its fields are
+// Year, Month and Day. String and MarshalText spell it as TOML does, UnmarshalText
+// reads that spelling, and AsTime returns its midnight in a zone.
+//
+// LocalDate, [LocalTime] and [LocalDateTime] are the decoder's own types under this
+// package's names. Of them this package promises the fields and methods their
+// documentation here names, and nothing else they may come to carry.
 type LocalDate = gotoml.LocalDate
 
-// LocalTime is a TOML local time, as decoded into an untyped value.
+// LocalTime is a TOML local time, a time of no day in no zone, as decoded into an
+// untyped value and as an edit writes one. Its fields are Hour, Minute, Second,
+// Nanosecond and Precision, the number of digits its fraction of a second is
+// written with: as many as it takes, when zero. String and MarshalText spell it as
+// TOML does, and UnmarshalText reads that spelling.
 type LocalTime = gotoml.LocalTime
 
-// LocalDateTime is a TOML local date-time, as decoded into an untyped value. An
+// LocalDateTime is a TOML local date-time, a [LocalDate] and a [LocalTime] in no
+// zone, as decoded into an untyped value and as an edit writes one. String and
+// MarshalText spell it as TOML does, UnmarshalText reads that spelling, and AsTime
+// returns it in a zone. An
 // offset date-time decodes as a [time.Time].
 type LocalDateTime = gotoml.LocalDateTime
 
