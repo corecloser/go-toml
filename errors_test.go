@@ -60,8 +60,8 @@ func TestAnErrorIsOneLineWhateverTheDocumentHolds(t *testing.T) {
 		},
 		"a part of a dotted key": {
 			"sub.\"q\\nr\".z = 1\n",
-			[]string{"sub", "q\nr", "z"},
-			`TOML does not fit the value: line 1, column 1, key sub."q\nr".z: unknown key`,
+			[]string{"sub", "q\nr"},
+			`TOML does not fit the value: line 1, column 5, key sub."q\nr": unknown key`,
 		},
 		"a key with a dot in it, which is not two": {
 			"\"a.b\" = 1\n",
@@ -76,7 +76,7 @@ func TestAnErrorIsOneLineWhateverTheDocumentHolds(t *testing.T) {
 		"bare keys, as they were": {
 			"sub.b-c_1 = 1\n",
 			[]string{"sub", "b-c_1"},
-			`TOML does not fit the value: line 1, column 1, key sub.b-c_1: unknown key`,
+			`TOML does not fit the value: line 1, column 5, key sub.b-c_1: unknown key`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

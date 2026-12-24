@@ -46,6 +46,8 @@ TOML file, as a limen lint and fix lane.
     is an instant;
   - two keys of a table that are one key of the map it is read into (`1` and `01`
     into a map keyed by an integer) are an error, as a key written twice is.
+  The same check finds the unknown keys: the decoder's strict mode builds an error
+  for each from the whole document, the square of them in time.
   Errors carry line and column. Built on
   `pelletier/go-toml/v2`'s decoder; consumers never import go-toml themselves, so it
   can be replaced behind the API. `LocalDate`, `LocalTime` and `LocalDateTime` are

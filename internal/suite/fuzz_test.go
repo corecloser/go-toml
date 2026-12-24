@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	gotoml "github.com/pelletier/go-toml/v2"
 	tomltest "github.com/toml-lang/toml-test/v2"
@@ -207,6 +209,194 @@ func FuzzEdit(f *testing.F) {
 				if err := apply(doc, path); errors.Is(err, toml.ErrInternal) {
 					t.Fatalf("%s(%s) on %q: %v", name, path, input, err)
 				}
+			}
+		}
+	})
+}
+
+// digits is what FuzzDecode reads into. No key of it holds a letter, so a key is a
+// field's in one spelling only: the decoder's own match, which is blind to case,
+// and Decode's, which is not, then take the same keys.
+type digits struct {
+	shadowed
+
+	One   bool              `toml:"1"`
+	Two   *digits           `toml:"2"`
+	Three []digits          `toml:"3"`
+	Four  map[string]digits `toml:"4"`
+	Five  any               `toml:"5"`
+	Six   [2]string         `toml:"6"`
+	Seven time.Time         `toml:"7"`
+	Eight map[int]*digits   `toml:"8"`
+}
+
+// shadowed is embedded in digits, which has a field of the key of one of its own.
+type shadowed struct {
+	One  int    `toml:"1"`
+	Nine string `toml:"9"`
+}
+
+// repeats tells whether two keys of a table in read, a document digits is read
+// from, are one key of the map of digits the table is read into. What key of the
+// map a key is, is asked of the decoder, never of Decode.
+func repeats(read any) bool {
+	table, ok := read.(map[string]any)
+	if !ok {
+		return false
+	}
+
+	for key, value := range table {
+		var found bool
+
+		switch key {
+		case "2":
+			found = repeats(value)
+		case "3":
+			elements, listed := value.([]any)
+			found = listed && slices.ContainsFunc(elements, repeats)
+		case "4":
+			found = repeatsUnder(value, false)
+		case "8":
+			found = repeatsUnder(value, true)
+		}
+
+		if found {
+			return true
+		}
+	}
+
+	return false
+}
+
+// repeatsUnder tells the same of the tables of digits that value, a table, holds
+// under its keys, and of those keys when the map they are read into is keyed by an
+// integer.
+func repeatsUnder(value any, numbered bool) bool {
+	table, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+
+	entries := map[int]bool{}
+
+	for name, member := range table {
+		if entry, read := entryOf(name); numbered && read {
+			if entries[entry] {
+				return true
+			}
+
+			entries[entry] = true
+		}
+
+		if repeats(member) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// entryOf returns the key of a map keyed by an integer that the decoder reads the
+// key name of a table into, when it reads it.
+func entryOf(name string) (int, bool) {
+	document, err := gotoml.Marshal(map[string]bool{name: true})
+	if err != nil {
+		return 0, false
+	}
+
+	var entries map[int]bool
+	if err := gotoml.Unmarshal(document, &entries); err != nil {
+		return 0, false
+	}
+
+	for entry := range entries {
+		return entry, true
+	}
+
+	return 0, false
+}
+
+// FuzzDecode holds Decode to the decoder's own strict mode, which it does not use,
+// on what a key with no field is: Decode refuses a document for an unknown key
+// when, and only when, the strict decoder does, unless it refuses it first for what
+// that decoder lets through. Of those refusals, the one of two keys that are one
+// key of a map is held to the decoder too: Decode makes it when, and only when, the
+// decoder reads two keys of a table into one key of the map.
+func FuzzDecode(f *testing.F) {
+	seed(f)
+
+	for _, document := range []string{
+		"1 = true\n6 = ['a', 'b']\n7 = 1979-05-27T07:32:00Z\n9 = 'x'\n[2]\n1 = false\n[[3]]\n9 = 'y'\n" +
+			"[4.k]\n1 = true\n[8.1]\n1 = true\n[5]\nx = 1\n",
+		"0 = 1\n[2]\n0 = 1\n[2.0]\n[[3]]\n0.0 = 1\n[4.k]\n0 = { 1 = 1 }\n",
+		"2 = { 1 = true, 0 = 1 }\n3 = [{ 0 = 1 }, { 1 = true }]\n",
+		"[3]\n1 = true\n",
+		"6 = ['a', 'b', 'c']\n0 = 1\n",
+		"0 = 1\n7 = 1979-05-27\n",
+		"1 = 1\n0 = 1\n",
+		"[8.1]\n3 = [{}, {}, { 0 = 1 }]\n[8.01]\n3 = [{}]\n",
+		"[8.1]\n5 = { 0 = 1 }\n[8.01]\n5 = [1, 2]\n",
+		"[8.1]\n5 = 1979-05-27\n[8.01]\n5 = 1979-05-27T07:32:00Z\n",
+		"[8.1]\n0 = 1\n[8.\"+1\"]\n[2.8.7]\n[2.8.07]\n",
+		"3 = [{ 8 = { 1 = {}, 2 = {} } }, { 8 = { 0 = {}, -0 = {} } }]\n",
+		"[4.k.8.1]\n[4.k.8.01]\n[8.2.8.3]\n",
+		"[8.1.8.2]\n[8.2.8.1]\n[5.8.1]\n[5.8.01]\n",
+	} {
+		f.Add([]byte(document))
+	}
+
+	// What Decode refuses of its own, that the decoder lets through.
+	own := []string{"a table does not fit an array", "an array of ", "a local "}
+
+	f.Fuzz(func(t *testing.T, input []byte) {
+		var read map[string]any
+		if err := gotoml.Unmarshal(input, &read); err != nil {
+			read = nil
+		}
+
+		// The second is read as the document is, into no map keyed by an integer.
+		for at, fresh := range []func() any{
+			func() any { return new(digits) },
+			func() any { held := any(new(digits)); return &held },
+		} {
+			again := at == 0 && repeats(read)
+
+			strict := gotoml.NewDecoder(bytes.NewReader(input))
+			strict.DisallowUnknownFields()
+
+			want := strict.Decode(fresh())
+			_, missing := errors.AsType[*gotoml.StrictMissingError](want)
+
+			err := toml.Decode(input, fresh())
+			if errors.Is(err, toml.ErrInvalid) {
+				continue
+			}
+
+			var said string
+			if refusal, ok := errors.AsType[*toml.Error](err); ok {
+				said = refusal.Msg
+			}
+
+			unknown := strings.HasPrefix(said, "unknown key")
+			same := strings.HasPrefix(said, "the same key as ")
+			ours := same ||
+				slices.ContainsFunc(own, func(prefix string) bool { return strings.HasPrefix(said, prefix) })
+
+			switch {
+			case same && !again:
+				t.Fatalf(
+					"Decode refuses %q with %v, the decoder reads no two keys of it into one key of a map",
+					input,
+					err,
+				)
+			case again && err == nil:
+				t.Fatalf("the decoder reads two keys of %q into one key of a map, Decode reads it", input)
+			case want != nil && err == nil:
+				t.Fatalf("the strict decoder refuses %q with %v, Decode reads it", input, want)
+			case want == nil && err != nil && !ours:
+				t.Fatalf("the strict decoder reads %q, Decode refuses it with %v", input, err)
+			case missing != unknown && !ours:
+				t.Fatalf("an unknown key in %q: the strict decoder says %v, Decode says %v", input, want, err)
 			}
 		}
 	})
