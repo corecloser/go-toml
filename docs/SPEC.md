@@ -59,7 +59,10 @@ TOML file, as a limen lint and fix lane.
   - `doc.Append(path, value)` adds an array of tables' element as a section, or an
     element of an inline array.
   - `doc.Delete(path)` removes everything that defines a value: its sections and
-    key-values with the comments above them, its elements.
+    key-values with the comments above them, its elements. A table its header
+    writes, an inline table and an inline array stay, empty; a table only dotted
+    keys or the headers under it wrote, and an array of tables, go with the last of
+    what they held.
 
   Go values are written as go-toml's encoder writes them (a struct's fields in their
   order, a map's keys sorted), spelled canonically: basic strings, floats in their

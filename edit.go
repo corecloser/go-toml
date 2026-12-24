@@ -211,6 +211,12 @@ func (d *Document) Append(path Path, value any, opts ...Option) error {
 // Delete removes what path names, and everything written under it: its sections,
 // with the comments above their headers; its key-values, with the comments above
 // them; its elements of inline tables and arrays.
+//
+// A table or an array the deletion empties stays, empty, when the document still
+// writes it: a table by its header, an inline table or an array by its key-value. A
+// table that only its dotted keys or the headers of tables under it wrote, and an
+// array of tables, go with the last of what they held, and so does each table above
+// that this leaves in the same case: nothing is written to keep them.
 func (d *Document) Delete(path Path) error {
 	return d.edit(path, nil, func(change *editing) error {
 		var err error
