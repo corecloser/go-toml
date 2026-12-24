@@ -5,24 +5,30 @@ package locate
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	"go.farcloser.world/toml/internal/syntax"
 )
 
-// definition is a place that defines the value at path.
-type definition struct {
-	path         []string
+// place is a line and a column, 1-based and in characters.
+type place struct {
 	line, column int
 }
 
-// Index is every definition in a document, in document order.
+// Index is where a document defines each of its values. Its maps are keyed by a
+// path, each part with its length before it, so that no two paths share a key
+// whatever their parts hold.
 type Index struct {
-	definitions []definition
+	// at is the first definition of a path: where its value is written.
+	at map[string]place
+	// inside is the first definition under a path: of a longer path that begins
+	// with it.
+	inside map[string]place
 }
 
 // New indexes the definitions of the document whose tree is root.
 func New(root *syntax.Node) *Index {
-	walk := &walker{line: 1, column: 1}
+	walk := &walker{line: 1, column: 1, index: &Index{at: map[string]place{}, inside: map[string]place{}}}
 	walk.define(nil)
 
 	var (
@@ -43,7 +49,7 @@ func New(root *syntax.Node) *Index {
 		}
 	}
 
-	return &Index{definitions: walk.definitions}
+	return walk.index
 }
 
 // Find returns the line and column, 1-based and in characters, of the definition of
@@ -51,38 +57,70 @@ func New(root *syntax.Node) *Index {
 // what it holds, the first definition inside it; else the definition of its nearest
 // enclosing value.
 func (x *Index) Find(path []string) (line, column int) {
-	for _, d := range x.definitions {
-		if slices.Equal(d.path, path) {
-			return d.line, d.column
+	key, ends := keyOf(path)
+
+	if found, ok := x.at[key]; ok {
+		return found.line, found.column
+	}
+
+	if found, ok := x.inside[key]; ok {
+		return found.line, found.column
+	}
+
+	// The last tried is the path of no part, the document's own, which New defines.
+	for _, end := range slices.Backward(ends[:len(path)]) {
+		if found, ok := x.at[key[:end]]; ok {
+			return found.line, found.column
 		}
 	}
 
-	for _, d := range x.definitions {
-		if len(d.path) > len(path) && slices.Equal(d.path[:len(path)], path) {
-			return d.line, d.column
-		}
+	return 1, 1
+}
+
+// keyOf is a path as the key of an index, and where in it each of its beginnings
+// ends: ends[n] is the length of the key of the path's first n parts.
+func keyOf(path []string) (string, []int) {
+	var key strings.Builder
+
+	ends := make([]int, 1, len(path)+1)
+
+	for _, part := range path {
+		key.WriteString(strconv.Itoa(len(part)))
+		key.WriteByte(':')
+		key.WriteString(part)
+
+		ends = append(ends, key.Len())
 	}
 
-	best := x.definitions[0]
-
-	for _, d := range x.definitions {
-		if len(d.path) > len(best.path) && len(d.path) < len(path) && slices.Equal(path[:len(d.path)], d.path) {
-			best = d
-		}
-	}
-
-	return best.line, best.column
+	return key.String(), ends
 }
 
 // walker goes through the tree's tokens in order, keeping the line and column of the
 // next one.
 type walker struct {
 	line, column int
-	definitions  []definition
+	index        *Index
 }
 
+// define records the next token as the definition of path: the first of that path
+// when there is none yet, and the first under each path it is longer than.
 func (w *walker) define(path []string) {
-	w.definitions = append(w.definitions, definition{path: path, line: w.line, column: w.column})
+	here := place{line: w.line, column: w.column}
+	key, ends := keyOf(path)
+
+	if _, defined := w.index.at[key]; !defined {
+		w.index.at[key] = here
+	}
+
+	// A beginning that already has a definition under it had it given with every
+	// shorter one: the first such ends the walk.
+	for _, end := range slices.Backward(ends[:len(path)]) {
+		if _, held := w.index.inside[key[:end]]; held {
+			return
+		}
+
+		w.index.inside[key[:end]] = here
+	}
 }
 
 // skip moves past every token of node.

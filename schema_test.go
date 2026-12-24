@@ -3,9 +3,11 @@ package toml_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -388,5 +390,41 @@ func TestNanAndInfUnderASchema(t *testing.T) {
 				t.Errorf("x = %s under %s: Validate = %v, want one violation at x", value, content, violations)
 			}
 		}
+	}
+}
+
+// TestValidatePlacesAValueWhereItIsFirstDefined holds a violation to the first of
+// the places that define its value, and to its own value's, whatever its key holds:
+// a key written "a:b" or ab is not the key b of a table a.
+func TestValidatePlacesAValueWhereItIsFirstDefined(t *testing.T) {
+	t.Parallel()
+
+	schema := loadSchema(t, `{
+		"properties": {
+			"a": {"required": ["x"], "properties": {"b": {"type": "string"}}},
+			"a:b": {"type": "string"},
+			"ab": {"type": "string"},
+			"1:a": {"properties": {"b": {"type": "string"}}}
+		}
+	}`)
+
+	doc, err := toml.Parse([]byte("\"a:b\" = 1\nab = 2\n\n\"1:a\".b = 3\na.b = 4\na.c = 5\n"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	violations, ok := errors.AsType[toml.Violations](doc.Validate(schema))
+	if !ok {
+		t.Fatal("Validate gave no violations")
+	}
+
+	var got []string
+	for _, each := range violations {
+		got = append(got, fmt.Sprintf("%d:%d %q", each.Line, each.Column, each.Key))
+	}
+
+	want := []string{`1:1 ["a:b"]`, `2:1 ["ab"]`, `4:7 ["1:a" "b"]`, `5:1 ["a"]`, `5:3 ["a" "b"]`}
+	if !slices.Equal(got, want) {
+		t.Errorf("the violations are at %v, want %v", got, want)
 	}
 }
