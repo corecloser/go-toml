@@ -26,10 +26,12 @@ var (
 	// allow: a key under a value that is not a table, a section under an inline
 	// table, a value replacing a table written as sections.
 	ErrConflict = errors.New("the path does not fit the document")
-	// ErrValue is wrapped by the error about a Go value TOML cannot hold: nil, an
-	// unsigned integer past int64, a channel, a string that is not valid UTF-8, in
-	// the value or as a key of the path it is written at, a time in a zone that is
-	// not whole minutes from UTC, a value that holds itself.
+	// ErrValue is wrapped by the error about a Go value TOML cannot hold: nil, as the
+	// value, an element or a member of it (a field that is a nil pointer, a nil
+	// interface or a nil map is a key left out), an unsigned integer past int64, a
+	// channel, a string that is not valid UTF-8, in the value or as a key of the path
+	// it is written at, a time in a zone that is not whole minutes from UTC, a value
+	// that holds itself.
 	ErrValue = render.ErrValue
 )
 

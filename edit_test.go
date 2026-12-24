@@ -501,6 +501,45 @@ func TestSetWritesAValueThatNests(t *testing.T) {
 	}
 }
 
+// TestSetLeavesOutAFieldThatIsNotSet holds Set to what a struct says by a field
+// that is a nil pointer or a nil map, a key that is not there, and to writing any
+// other array and table that are nil as empty ones.
+func TestSetLeavesOutAFieldThatIsNotSet(t *testing.T) {
+	t.Parallel()
+
+	name := "n"
+
+	for want, value := range map[string]any{
+		`{ Age = 3 }`:             person{Age: 3},
+		`{ Name = "n", Age = 3 }`: person{Name: &name, Age: 3},
+		`{ In = { Age = 0 } }`:    struct{ In person }{},
+		`[]`:                      []int(nil),
+		`{}`:                      map[string]int(nil),
+		`{ List = [] }`: struct {
+			List  []*int
+			Table map[string]any
+		}{},
+		`{ Table = {} }`: struct{ Table map[string]any }{Table: map[string]any{}},
+		`{ n = {} }`:     map[string]any{"n": map[string]any(nil)},
+	} {
+		doc := parse(t, []byte("keep = 1\n"))
+
+		if err := doc.Set(toml.Key("v"), value); err != nil {
+			t.Fatalf("Set(%#v) = %v", value, err)
+		}
+
+		if got := string(doc.Bytes()); got != "keep = 1\nv = "+want+"\n" {
+			t.Errorf("Set(%#v) wrote\n%s, want v = %s", value, got, want)
+		}
+	}
+}
+
+// person has a name when it is set.
+type person struct {
+	Name *string
+	Age  int
+}
+
 // chain is a value that can hold itself.
 type chain struct {
 	Next *chain
@@ -672,6 +711,46 @@ func TestEditRefuses(t *testing.T) {
 		{
 			"a time in a zone with seconds to it, in a field",
 			func(d *toml.Document) error { return d.Set(toml.Key("z"), struct{ At any }{At: [1]*time.Time{&odd}}) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to nothing",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), (*int)(nil)) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to a pointer to nothing",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), new(*int)) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to nothing as an element",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), []*int{new(int), nil}) },
+			toml.ErrValue,
+		},
+		{
+			"nil as an element",
+			func(d *toml.Document) error { return d.Append(toml.Key("list"), []any{nil}) },
+			toml.ErrValue,
+		},
+		{
+			"nil as a member",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), map[string]any{"a": nil}) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to nothing as a member",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("z"), map[string]*int{"a": nil}) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to nothing as an element of a field",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), struct{ A [1]*int }{}) },
+			toml.ErrValue,
+		},
+		{
+			"appending a pointer to nothing",
+			func(d *toml.Document) error { return d.Append(toml.Key("list"), (*string)(nil)) },
 			toml.ErrValue,
 		},
 		{

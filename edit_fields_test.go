@@ -269,3 +269,44 @@ func TestSetCountsWhatAValueHoldsItselfThrough(t *testing.T) {
 	writes(t, "a value behind a thousand pointers, each in an interface", behind, "1")
 	refuses(t, "a value behind a thousand and one pointers", &behind)
 }
+
+// TestSetLooksForNilWhereTheEncoderWrites holds Set to refusing a pointer to
+// nothing as an element in each field the encoder writes, and to leaving alone
+// one in a field it leaves out.
+func TestSetLooksForNilWhereTheEncoderWrites(t *testing.T) {
+	t.Parallel()
+
+	nothing := []*int{nil}
+
+	for name, value := range written(nothing) {
+		refuses(t, "a pointer to nothing as an element, in "+name, value)
+	}
+
+	refuses(t, "a pointer to nothing as an element, in an embedded interface of a type that is not exported",
+		sealing{holding{nothing}, 1})
+	refuses(t, "a pointer to nothing as an element, in a field left out when empty", sparse{Empty: nothing, N: 1})
+
+	for _, test := range []struct {
+		name  string
+		value any
+		want  string
+	}{
+		{"a struct embedded under a name, of a type that is not exported", named{within{nothing}, 1}, `{ N = 1 }`},
+		{"a field of the name of one embedded", over{within{nothing}, 1}, `{ Held = 1 }`},
+		{"two fields of one name, embedded as deep", twice{left{1}, right{nothing}}, `{ Held = 1 }`},
+		{"what is no struct, embedded under a type that is not exported", listing{nothing, 1}, `{ N = 1 }`},
+		{"an array of pointers to nothing, left out when zero", sparse{N: 1}, `{ N = 1 }`},
+		{"a field that is a nil interface", struct {
+			A any
+			B int
+		}{B: 1}, `{ B = 1 }`},
+		{"a field that is a nil interface, behind a pointer", &struct {
+			A any
+			B int
+		}{B: 1}, `{ B = 1 }`},
+		{"an embedded interface that is nil", sealing{N: 1}, `{ N = 1 }`},
+		{"a field that is a nil interface, embedded", embedding{}, `{}`},
+	} {
+		writes(t, test.name, test.value, test.want)
+	}
+}

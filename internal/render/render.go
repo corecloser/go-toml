@@ -84,19 +84,26 @@ func Value(value any) (*syntax.Node, any, error) {
 // writable refuses what the encoder writes as another value with no word of it: a
 // time in a zone with seconds to its offset, which TOML has no way to write and
 // the encoder drops, moving the instant. It refuses a value that has no end too,
-// before the encoder is given it. It looks where the encoder does: through
+// before the encoder is given it, and a nil that is the value, an element or a
+// member, for which TOML has nothing. It looks where the encoder does: through
 // pointers, in the fields of a struct that it writes, the members of a map and the
 // elements of an array, and not inside what writes itself as text.
 func writable(value reflect.Value, depth int) error {
 	switch {
 	case !value.IsValid():
-		return nil
+		return errNil
 	case depth > deepest:
 		return errDeep
 	}
 
-	// A pointer to a time is a time, and to what writes itself as text, text.
+	// A pointer to a time is a time, and to what writes itself as text, text. A
+	// pointer to nothing the encoder writes as the zero of what it could point at,
+	// in an array, and leaves out of a table.
 	if value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface {
+		if value.IsNil() {
+			return errNil
+		}
+
 		if value.Kind() == reflect.Pointer {
 			depth++
 		}
