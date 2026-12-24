@@ -131,7 +131,9 @@ forms are refused as well, a local file's included.
   JSON reads: a table is an object, an array an array; a date-time, a date or a time
   is a string, its RFC 3339 text (format assertion is the schema's choice, off by
   default in 2020-12); `nan` and `inf` are no JSON number, so a schema cannot describe
-  them, and a document holding one breaks any schema. Each violation is reported
+  them: a schema that applies to such a value refuses it whatever it holds, a
+  `description` alone included, unless it is the schema that accepts everything, `{}`
+  or `true`; a value no schema applies to is let through. Each violation is reported
   with its key path, line and column: the key that writes the value, the header of a
   table, the element of an array, the first key inside a table that is only implied;
   an additional property at its own key; a failed `anyOf` or `oneOf` once, saying
