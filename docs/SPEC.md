@@ -37,7 +37,11 @@ TOML file, as a limen lint and fix lane.
   an integer out of its field's range); an integer is accepted into a float field.
   Errors carry line and column. Built on
   `pelletier/go-toml/v2`'s decoder; consumers never import go-toml themselves, so it
-  can be replaced behind the API.
+  can be replaced behind the API. `LocalDate`, `LocalTime` and `LocalDateTime` are
+  its types under this package's names, since its decoder and encoder know a local
+  date by its type: the fields and methods their documentation names are the API,
+  what types of this package's own would carry in their place, and a test fails
+  when an upgrade changes them.
 - **TOML 1.1, fully**, reading and writing. Invalid input is an error with line,
   column and what was expected.
 - **Editing by byte range.** A `Path` names a value by keys and indices
