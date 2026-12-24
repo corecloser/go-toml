@@ -105,7 +105,13 @@ file, and only when one is given: `--schema <file>`, or a `#:schema <path>` dire
 on the file's first line, resolved relative to the file; `--schema`, the explicit
 word, wins over the directive. A schema is a local file, and so is every file its
 references name: a directive or a reference naming a URL is an error, never a
-download.
+download. A file URL that names a host (`file://host/…`) is an error too.
+
+On Windows a schema is read only from a path on a drive letter (`C:\…`), judged once
+the path is absolute. A share (`\\host\share`) is refused, the file's own or the
+working directory's included: a directive's relative path when the file is on a
+share, a relative `--schema` when the working directory is. The `\\?\` and `\\.\`
+forms are refused as well, a local file's included.
 
 - **Validation.** The document, decoded, is validated against the schema, read as
   JSON reads: a table is an object, an array an array; a date-time, a date or a time

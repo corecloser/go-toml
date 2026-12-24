@@ -36,7 +36,17 @@ type result struct {
 func tomlfmt(t *testing.T, stdin string, args ...string) result {
 	t.Helper()
 
+	return tomlfmtIn(t, "", stdin, args...)
+}
+
+// tomlfmtIn runs tomlfmt with dir as its working directory, the test's own when
+// dir is empty.
+func tomlfmtIn(t *testing.T, dir, stdin string, args ...string) result {
+	t.Helper()
+
 	cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
+
+	cmd.Dir = dir
 
 	cmd.Env = append(os.Environ(), asCommand+"=1")
 	cmd.Stdin = strings.NewReader(stdin)

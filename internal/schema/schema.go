@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -74,7 +76,7 @@ type loader struct {
 
 func (l *loader) Load(location string) (any, error) {
 	path, err := jsonschema.FileLoader{}.ToFile(location)
-	if err != nil {
+	if err != nil || !onThisMachine(location, path) {
 		return nil, fmt.Errorf("%w: %s", errRemote, location)
 	}
 
@@ -96,6 +98,30 @@ func (l *loader) Load(location string) (any, error) {
 	l.documents[path] = ordered
 
 	return ordered.plain(), nil
+}
+
+// onThisMachine reports whether path, the file that the file URL location was read
+// as, may be read. A file URL can name a host, which reading it as a path drops;
+// and on Windows a path names a host by itself, as \\host\share, where opening it
+// connects there. So on Windows only a path whose volume is a drive letter is read.
+//
+// That refuses more than another host. A path with no volume: \\host\..\share has
+// none, as a volume holds no "..", and names a host all the same. The \\?\ and \\.\
+// forms, a local file's included: the volume of \\?\C:\x is \\?\C:. And a relative
+// name under a share: it is absolute by the time it reaches here, so a schema named
+// from a working directory on a share, or beside a document on one, is refused.
+func onThisMachine(location, path string) bool {
+	if parsed, err := url.Parse(location); err != nil || parsed.Host != "" {
+		return false
+	}
+
+	if runtime.GOOS != "windows" {
+		return true
+	}
+
+	volume := filepath.VolumeName(path)
+
+	return len(volume) == len("C:") && volume[1] == ':'
 }
 
 // info reads the annotation and the properties' order of the subschema at location,

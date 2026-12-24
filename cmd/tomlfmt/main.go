@@ -12,7 +12,9 @@
 // file's first line (relative to the file; --schema wins), validates the file and
 // orders its tables' keys by its x-tombi-table-keys-order annotations. A file that
 // breaks its schema is reported, every violation with its line, column and key, and
-// left as it is. A schema is a local file, never fetched.
+// left as it is. A schema is a local file, never fetched. On Windows it is read only
+// from a path on a drive letter: a share (\\host\share) is refused, the file's own or
+// the working directory's included, and so are the \\?\ and \\.\ forms.
 //
 // Exit codes: 0 done, 1 differences found by --check, 2 invalid input or usage, 3 an
 // I/O error, 4 a schema violation.
