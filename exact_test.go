@@ -213,6 +213,77 @@ func TestDecodeTakesEachKeyAsWritten(t *testing.T) {
 	}
 }
 
+type shaped struct {
+	Items  []inner            `toml:"items"`
+	Fixed  [2]inner           `toml:"fixed"`
+	Named  map[string][]inner `toml:"named"`
+	Nested [][]inner          `toml:"nested"`
+	Ptr    *[]inner           `toml:"ptr"`
+	Held   any                `toml:"held"`
+}
+
+// TestDecodeRefusesATableIntoAnArray holds Decode to the shape of a value: a table
+// is not an element of a slice or of an array, however it is written.
+func TestDecodeRefusesATableIntoAnArray(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]refused{
+		"a section":                  {"[items]\non = true\n", 1, 1, "items", "a table does not fit an array"},
+		"a dotted key":               {"items.on = true\n", 1, 1, "items", "a table does not fit an array"},
+		"a dotted key into an array": {"fixed.on = true\n", 1, 1, "fixed", "a table does not fit an array"},
+		"a section in a map":         {"[named.a]\non = true\n", 1, 1, "named.a", "a table does not fit an array"},
+		"through a pointer":          {"[ptr]\non = true\n", 1, 1, "ptr", "a table does not fit an array"},
+		"a table of an array of them": {
+			"[[items]]\n[[nested]]\non = true\n",
+			2,
+			1,
+			"nested",
+			"a table does not fit an array",
+		},
+		"under an array of tables":     {"[[nested]]\n[[nested]]\n", 1, 1, "nested", "a table does not fit an array"},
+		"before a key in another case": {"[items]\nOn = true\n", 1, 1, "items", "a table does not fit an array"},
+	}
+
+	turnsDown(t, cases, func() any { return new(shaped) })
+
+	t.Run("the document", func(t *testing.T) {
+		t.Parallel()
+
+		var got []inner
+
+		refusal, ok := errors.AsType[*toml.Error](toml.Decode([]byte("on = true\n"), &got))
+		if !ok || !errors.Is(refusal, toml.ErrDecode) || len(refusal.Key) != 0 {
+			t.Fatalf("Decode = %v, want an *Error wrapping ErrDecode about no key", refusal)
+		}
+	})
+}
+
+// TestDecodeReadsTablesIntoAnArrayOfThem holds Decode to the tables a slice and an
+// array do hold: those of an array of tables, and those written inline in an array.
+func TestDecodeReadsTablesIntoAnArrayOfThem(t *testing.T) {
+	t.Parallel()
+
+	src := "fixed = [{ on = true }, {}]\nnested = [[{ on = true }], []]\nptr = [{ on = true }]\n" +
+		"[[items]]\n[[items]]\non = true\n[[named.a]]\non = true\n[held]\non = true\n"
+
+	got := shaped{Held: []inner{}}
+	if err := toml.Decode([]byte(src), &got); err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	held, untyped := got.Held.(map[string]any)
+
+	if !untyped || len(got.Items) != 2 || !got.Items[1].On || !got.Fixed[0].On || len(got.Named["a"]) != 1 ||
+		!got.Named["a"][0].On ||
+		len(got.Nested) != 2 ||
+		!got.Nested[0][0].On ||
+		got.Ptr == nil ||
+		!(*got.Ptr)[0].On ||
+		held["on"] != true {
+		t.Fatalf("Decode = %+v", got)
+	}
+}
+
 // chained refers to itself, so that a document can put a value at any depth of it.
 type chained struct {
 	Next *chained  `toml:"next"`

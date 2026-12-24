@@ -103,6 +103,10 @@ func (d *Document) tree() *syntax.Node {
 // A field's key is the name its toml tag gives it, or else its Go name, and a key is
 // a field's only when it is that, case included: NAME has no field whose key is
 // name.
+//
+// A slice or an array holds an array, and the tables of an array of tables. A table
+// that is not one of those is an error into it: [items] into a slice, where
+// [[items]] is meant.
 func Decode(src []byte, value any) error {
 	read, err := validate(src)
 	if err != nil {

@@ -15,7 +15,9 @@ import (
 // exact holds a document decoded into a value to what the decoder underneath is
 // loose about, and refuses each, the first in the document reported:
 //   - a key matched to a field whatever the case of either, so that two keys of a
-//     document fill one field.
+//     document fill one field;
+//   - a table that is not written inline, read into a slice or an array as an
+//     element.
 func exact(src []byte, read map[string]any, into any) error {
 	held := checker{src: src, keys: map[reflect.Type]map[string][]int{}}
 
@@ -89,6 +91,12 @@ func (c *checker) check(read any, into reflect.Value) {
 
 	switch held := read.(type) {
 	case map[string]any:
+		if arrayed {
+			c.refuse("a table does not fit an array")
+
+			return
+		}
+
 		c.checkTable(held, into)
 	case []any:
 		if arrayed {
