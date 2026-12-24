@@ -76,7 +76,9 @@ TOML file, as a limen lint and fix lane.
   nil or `Violations`, each an `Error` with key path, line and column, and against
   no schema, a nil one or the zero `Schema`, an error wrapping `ErrSchema`;
   `doc.SchemaDirective()` returns what a `#:schema` first line names, blank lines
-  above it and whitespace before it left aside.
+  above it and whitespace before it left aside. The directive is the document's, and
+  no key's or table's comment: an edit writes below its line, and removes what is
+  below it without it.
 - **Values never change.** Formatting and editing preserve meaning: the document,
   decoded by a full TOML 1.1 decoder before and after, is equal (an edit differs
   exactly by the edit). The library checks this itself on `Format` and fails rather

@@ -539,24 +539,18 @@ func (d *Document) AddPair(sectionIndex int, prefix []string, key, text string, 
 		return Splice{Start: d.lines[next.comment].start, End: d.lines[next.comment].start, Text: text}
 	}
 
-	after := current.head
-	if current.header == nil {
-		after = -1
-	}
+	// The line a pair with no sibling goes after: the header's, and for the
+	// root the one above its first, the schema directive when there is one.
+	after := current.bodyStart() - 1
 
 	switch {
 	case len(siblings) > 0:
 		after = siblings[len(siblings)-1].line
 	case len(current.pairs) > 0:
 		after = current.pairs[len(current.pairs)-1].line
-	case current.header == nil && len(d.lines) > 0 && d.lines[0].comment && strings.HasPrefix(d.lineText(0), "#:schema"):
-		after = 0
 	}
 
 	offset := d.lineStart(after + 1)
-	if after < 0 {
-		offset = 0
-	}
 
 	if offset == len(d.src) && !d.endsLine() {
 		text = "\n" + strings.TrimSuffix(text, "\n")
@@ -568,10 +562,6 @@ func (d *Document) AddPair(sectionIndex int, prefix []string, key, text string, 
 	}
 
 	return Splice{Start: offset, End: offset, Text: text}
-}
-
-func (d *Document) lineText(i int) string {
-	return strings.TrimSpace(string(d.src[d.lines[i].start:d.lines[i].end]))
 }
 
 // following returns the first sibling, by the order sort gives the keys at depth,
