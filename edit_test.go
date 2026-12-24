@@ -365,12 +365,232 @@ func TestDelete(t *testing.T) {
 	})
 }
 
+// texted is a text of its own making, which an edit writes as a string.
+type texted string
+
+func (t texted) MarshalText() ([]byte, error) { return []byte(t), nil }
+
+// lines holds a text the encoder is asked to write on several lines.
+type lines struct {
+	//revive:disable-next-line:struct-tag // go-toml's own option, which revive does not know.
+	Text string `toml:",multiline"`
+}
+
+// TestSetWritesEveryCharacter holds Set to the string it is given, whatever valid
+// characters it is made of: the ones an escape of four digits could spell among
+// them, and what looks like such an escape.
+func TestSetWritesEveryCharacter(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{
+		"a\u00ffb",
+		"\u0080\u00a0\ufffd",
+		"\U0001f600 caf\u00e9",
+		`\u00FF`,
+		`a\\u00FFb`,
+		"quoted \" \\u00FF",
+		"a\x00\x1f\x7f\tb",
+		"line\n\\u0080",
+		"ends with a backslash \\",
+		`\u00F`,
+	} {
+		for _, value := range []any{text, texted(text), map[string]any{text: text}, []string{text}} {
+			doc := parse(t, []byte("keep = 1\n"))
+
+			if err := doc.Set(toml.Key("v"), value); err != nil {
+				t.Fatalf("Set(%q as %T) = %v", text, value, err)
+			}
+
+			var read struct {
+				Keep int
+				V    any
+			}
+
+			if err := doc.Decode(&read); err != nil {
+				t.Fatalf("Decode after Set(%q): %v", text, err)
+			}
+
+			switch held := read.V.(type) {
+			case string:
+				if held != text {
+					t.Errorf("Set(%q as %T) wrote %q", text, value, held)
+				}
+			case map[string]any:
+				if held[text] != text {
+					t.Errorf("Set(%q as a member) wrote %v", text, held)
+				}
+			case []any:
+				if len(held) != 1 || held[0] != text {
+					t.Errorf("Set(%q as an element) wrote %v", text, held)
+				}
+			default:
+				t.Errorf("Set(%q as %T) wrote a %T", text, value, read.V)
+			}
+		}
+	}
+}
+
+// TestSetWritesATimeInItsZone holds Set to the instant and the offset of a time in
+// each zone TOML writes, and to leaving alone a time it is not asked to write.
+func TestSetWritesATimeInItsZone(t *testing.T) {
+	t.Parallel()
+
+	odd := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.FixedZone("odd", 5*60*60+1))
+
+	for _, offset := range []int{0, 60, -60, 5*60*60 + 30*60, -12 * 60 * 60, 14 * 60 * 60} {
+		when := time.Date(2026, time.January, 2, 3, 4, 5, 600, time.FixedZone("", offset))
+		doc := parse(t, []byte("keep = 1\n"))
+
+		if err := doc.Set(toml.Key("v"), when); err != nil {
+			t.Fatalf("Set(a time %d seconds from UTC) = %v", offset, err)
+		}
+
+		var read struct {
+			Keep int
+			V    time.Time
+		}
+
+		if err := doc.Decode(&read); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, written := read.V.Zone(); !read.V.Equal(when) || written != offset {
+			t.Errorf("Set(%v) wrote %v", when, read.V)
+		}
+	}
+
+	// What is not written is not looked at: a field left out, one that is not
+	// exported, and what writes itself as text.
+	doc := parse(t, []byte("keep = 1\n"))
+
+	if err := doc.Set(toml.Key("v"), struct {
+		Out  time.Time `toml:"-"`
+		in   time.Time
+		Text stamped
+		N    int
+	}{Out: odd, in: odd, Text: stamped{odd}, N: 1}); err != nil {
+		t.Fatalf("Set = %v", err)
+	}
+
+	if got, want := string(doc.Bytes()), "keep = 1\nv = { Text = \"odd\", N = 1 }\n"; got != want {
+		t.Errorf("Set wrote\n%s, want\n%s", got, want)
+	}
+}
+
+// TestSetWritesAValueThatNests holds Set to writing a value that nests and ends:
+// only one with no end is refused as holding itself.
+func TestSetWritesAValueThatNests(t *testing.T) {
+	t.Parallel()
+
+	var nested any = 1
+
+	for range 20 {
+		inner := nested
+		nested = []any{&inner}
+	}
+
+	doc := parse(t, []byte("keep = 1\n"))
+
+	if err := doc.Set(toml.Key("v"), nested); err != nil {
+		t.Fatalf("Set = %v", err)
+	}
+
+	want := "keep = 1\nv = " + strings.Repeat("[", 20) + "1" + strings.Repeat("]", 20) + "\n"
+	if got := string(doc.Bytes()); got != want {
+		t.Errorf("Set wrote\n%s, want\n%s", got, want)
+	}
+}
+
+// TestSetLeavesOutAFieldThatIsNotSet holds Set to what a struct says by a field
+// that is a nil pointer or a nil map, a key that is not there, and to writing any
+// other array and table that are nil as empty ones.
+func TestSetLeavesOutAFieldThatIsNotSet(t *testing.T) {
+	t.Parallel()
+
+	name := "n"
+
+	for want, value := range map[string]any{
+		`{ Age = 3 }`:             person{Age: 3},
+		`{ Name = "n", Age = 3 }`: person{Name: &name, Age: 3},
+		`{ In = { Age = 0 } }`:    struct{ In person }{},
+		`[]`:                      []int(nil),
+		`{}`:                      map[string]int(nil),
+		`{ List = [] }`: struct {
+			List  []*int
+			Table map[string]any
+		}{},
+		`{ Table = {} }`: struct{ Table map[string]any }{Table: map[string]any{}},
+		`{ n = {} }`:     map[string]any{"n": map[string]any(nil)},
+	} {
+		doc := parse(t, []byte("keep = 1\n"))
+
+		if err := doc.Set(toml.Key("v"), value); err != nil {
+			t.Fatalf("Set(%#v) = %v", value, err)
+		}
+
+		if got := string(doc.Bytes()); got != "keep = 1\nv = "+want+"\n" {
+			t.Errorf("Set(%#v) wrote\n%s, want v = %s", value, got, want)
+		}
+	}
+}
+
+// person has a name when it is set.
+type person struct {
+	Name *string
+	Age  int
+}
+
+// chain is a value that can hold itself.
+type chain struct {
+	Next *chain
+	N    int
+}
+
+// nest and web are an array and a table that can hold themselves with no pointer
+// between.
+type (
+	nest []nest
+	web  map[string]web
+)
+
+// loop is a pointer that can point at itself.
+type loop *loop
+
+// stamped holds a time and writes itself as text that is not the time.
+type stamped struct{ At time.Time }
+
+func (stamped) MarshalText() ([]byte, error) { return []byte("odd"), nil }
+
 // TestEditRefuses holds every edit to its errors, and to leaving the document as it
 // was when it fails.
 func TestEditRefuses(t *testing.T) {
 	t.Parallel()
 
 	const source = "name = \"n\"\nlist = [1]\nt = { a = 1 }\n\n[s]\nx = 1\n\n[[bin]]\nn = 1\n"
+
+	// Values that hold themselves: through a pointer, as a member, as an element,
+	// and a pointer to itself.
+	chained := &chain{N: 1}
+	chained.Next = chained
+
+	within := map[string]any{"n": 1}
+	within["self"] = within
+
+	among := []any{1}
+	among[0] = among
+
+	var pointed loop
+
+	pointed = &pointed
+
+	nested := nest{nil}
+	nested[0] = nested
+
+	webbed := web{}
+	webbed["self"] = webbed
+
+	// A second past five hours from UTC: no offset TOML writes.
+	odd := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.FixedZone("odd", 5*60*60+1))
 
 	cases := []struct {
 		name string
@@ -428,6 +648,161 @@ func TestEditRefuses(t *testing.T) {
 			toml.ErrValue,
 		},
 		{"the root", func(d *toml.Document) error { return d.Delete(toml.Path{}) }, toml.ErrConflict},
+		{
+			"a string that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), "a\xffb") },
+			toml.ErrValue,
+		},
+		{
+			"a string that ends in half a character",
+			func(d *toml.Document) error { return d.Append(toml.Key("list"), "caf\xc3") },
+			toml.ErrValue,
+		},
+		{
+			"a string of several lines that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), "a\nb\x80") },
+			toml.ErrValue,
+		},
+		{
+			"a string written on several lines that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), lines{Text: "a\nb\xff"}) },
+			toml.ErrValue,
+		},
+		{
+			"a member whose key is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), map[string]any{"k\xff": 1}) },
+			toml.ErrValue,
+		},
+		{
+			"a table with a key that is not valid UTF-8",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("z"), map[string]int{"\xfe": 1}) },
+			toml.ErrValue,
+		},
+		{
+			"a text that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), texted("a\xffb")) },
+			toml.ErrValue,
+		},
+		{
+			"a string that is not valid UTF-8 among others",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), []any{"a", []string{"b", "\xa0"}}) },
+			toml.ErrValue,
+		},
+		{
+			"a time in a zone with seconds to it",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), odd) },
+			toml.ErrValue,
+		},
+		{
+			"a time in a zone with seconds to it, pointed at",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), &odd) },
+			toml.ErrValue,
+		},
+		{
+			"a time in a zone with seconds to it, in an array",
+			func(d *toml.Document) error { return d.Append(toml.Key("list"), []any{1, []time.Time{odd}}) },
+			toml.ErrValue,
+		},
+		{
+			"a time in a zone with seconds to it, in a table",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("z"), map[string]any{"at": odd}) },
+			toml.ErrValue,
+		},
+		{
+			"a time in a zone with seconds to it, in a field",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), struct{ At any }{At: [1]*time.Time{&odd}}) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to nothing",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), (*int)(nil)) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to a pointer to nothing",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), new(*int)) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to nothing as an element",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), []*int{new(int), nil}) },
+			toml.ErrValue,
+		},
+		{
+			"nil as an element",
+			func(d *toml.Document) error { return d.Append(toml.Key("list"), []any{nil}) },
+			toml.ErrValue,
+		},
+		{
+			"nil as a member",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), map[string]any{"a": nil}) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to nothing as a member",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("z"), map[string]*int{"a": nil}) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to nothing as an element of a field",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), struct{ A [1]*int }{}) },
+			toml.ErrValue,
+		},
+		{
+			"appending a pointer to nothing",
+			func(d *toml.Document) error { return d.Append(toml.Key("list"), (*string)(nil)) },
+			toml.ErrValue,
+		},
+		{
+			"a struct that holds itself",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), chained) },
+			toml.ErrValue,
+		},
+		{
+			"a table that holds itself",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("z"), within) },
+			toml.ErrValue,
+		},
+		{
+			"an array that holds itself",
+			func(d *toml.Document) error { return d.Append(toml.Key("list"), among) },
+			toml.ErrValue,
+		},
+		{
+			"an array of its own type that holds itself",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), nested) },
+			toml.ErrValue,
+		},
+		{
+			"a table of its own type that holds itself",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), webbed) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to itself",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), pointed) },
+			toml.ErrValue,
+		},
+		{
+			"a path with a key that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Set(toml.Key("k\xff"), 1) },
+			toml.ErrValue,
+		},
+		{
+			"a path through a key that is not valid UTF-8",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("s", "k\xff", "u"), map[string]any{}) },
+			toml.ErrValue,
+		},
+		{
+			"appending at a key that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Append(toml.Key("\xff"), 1) },
+			toml.ErrValue,
+		},
+		{
+			"deleting at a key that is not valid UTF-8",
+			func(d *toml.Document) error { return d.Delete(toml.Key("\xff")) },
+			toml.ErrNotFound,
+		},
 	}
 
 	for _, test := range cases {

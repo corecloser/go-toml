@@ -6,12 +6,16 @@ package render
 
 import (
 	"bytes"
+	"encoding"
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	gotoml "github.com/pelletier/go-toml/v2"
 
@@ -22,10 +26,26 @@ import (
 // ErrValue is wrapped by the error about a Go value TOML cannot hold.
 var ErrValue = errors.New("no TOML value for it")
 
-var errNil = errors.New("nil")
+var (
+	errNil     = errors.New("nil")
+	errNotText = errors.New("a string that is not valid UTF-8")
+	errZone    = errors.New("a time in a zone that is not whole minutes from UTC")
+	errDeep    = errors.New("a value that holds itself, or nests past a thousand times")
+	errSealed  = errors.New("a time, a table or text that an embedded interface of an unexported type holds")
+)
+
+// deepest is how far into a value the encoder is let: one that holds itself has no
+// end, and the encoder follows it until the stack gives out, which ends the process.
+// It is counted in what a value can hold itself through, an array, a table and a
+// pointer: what an interface holds is no deeper than the interface.
+const deepest = 1000
 
 // Value returns the value of v as a syntax tree, and as the decoder reads it back.
 func Value(value any) (*syntax.Node, any, error) {
+	if err := writable(reflect.ValueOf(value), 0); err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", ErrValue, err)
+	}
+
 	var text bytes.Buffer
 
 	encoder := gotoml.NewEncoder(&text)
@@ -50,6 +70,10 @@ func Value(value any) (*syntax.Node, any, error) {
 		return nil, nil, fmt.Errorf("%w: %w", ErrValue, err)
 	}
 
+	if replaced(root) {
+		return nil, nil, fmt.Errorf("%w: %w", ErrValue, errNotText)
+	}
+
 	for _, child := range root.Children {
 		if child.Kind == syntax.KindKeyValue {
 			return canonical(child.Value(), read), read, nil
@@ -57,6 +81,142 @@ func Value(value any) (*syntax.Node, any, error) {
 	}
 
 	return nil, nil, fmt.Errorf("%w: %w", ErrValue, errNil)
+}
+
+// writable refuses what the encoder writes as another value with no word of it: a
+// time in a zone with seconds to its offset, which TOML has no way to write and
+// the encoder drops, moving the instant. It refuses a value that has no end too,
+// before the encoder is given it, and a nil that is the value, an element or a
+// member, for which TOML has nothing. It looks where the encoder does: through
+// pointers, in the fields of a struct that it writes, the members of a map and the
+// elements of an array, and not inside what writes itself as text.
+func writable(value reflect.Value, depth int) error {
+	switch {
+	case !value.IsValid():
+		return errNil
+	case depth > deepest:
+		return errDeep
+	// Asked of a pointer and of an interface too, before either is followed: the
+	// encoder asks at each step, of the type it is handed there, and a string it
+	// writes without asking can be behind a pointer or an interface it asks for.
+	case !value.CanInterface() && sealed(value):
+		return errSealed
+	}
+
+	// A pointer to a time is a time, and to what writes itself as text, text. A
+	// pointer to nothing the encoder writes as the zero of what it could point at,
+	// in an array, and leaves out of a table.
+	if value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface {
+		if value.IsNil() {
+			return errNil
+		}
+
+		if value.Kind() == reflect.Pointer {
+			depth++
+		}
+
+		return writable(value.Elem(), depth)
+	}
+
+	if whole, err := atomic(value); whole || err != nil {
+		return err
+	}
+
+	within, err := inside(value)
+	if err != nil {
+		return err
+	}
+
+	for _, held := range within {
+		if err := writable(held, depth+1); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// atomic tells whether a value is one the encoder writes with nothing in it to
+// look at, a time or what writes itself as text, and refuses a time in a zone it
+// cannot write.
+func atomic(value reflect.Value) (bool, error) {
+	// Reflection panics when asked whether what no caller may read is a time,
+	// whatever it is: a time among it does not come this far.
+	if value.CanInterface() {
+		if at, isTime := reflect.TypeAssert[time.Time](value); isTime {
+			if _, offset := at.Zone(); offset%int(time.Minute/time.Second) != 0 {
+				return true, errZone
+			}
+
+			return true, nil
+		}
+	}
+
+	return textual(value.Type()), nil
+}
+
+// sealed tells whether the encoder asks reflection for a value, and so panics on
+// one that no caller may read, held by an embedded interface of an unexported
+// type: a map, for its members when it has any, and what writes itself as text, a
+// time among it, but for a string whose own type does. A pointer to such a string
+// writes itself as text, and so does an interface that has the method.
+func sealed(value reflect.Value) bool {
+	asText := textual(value.Type()) &&
+		(value.Kind() != reflect.String || !value.Type().Implements(reflect.TypeFor[encoding.TextMarshaler]()))
+
+	return asText || value.Kind() == reflect.Map && value.Len() > 0
+}
+
+// inside is what a struct, a map or an array holds that the encoder writes.
+func inside(value reflect.Value) ([]reflect.Value, error) {
+	var within []reflect.Value
+
+	switch value.Kind() { //nolint:exhaustive // every other kind holds nothing.
+	case reflect.Struct:
+		return held(value)
+	case reflect.Map:
+		for members := value.MapRange(); members.Next(); {
+			within = append(within, members.Value())
+		}
+	case reflect.Slice, reflect.Array:
+		for index := range value.Len() {
+			within = append(within, value.Index(index))
+		}
+	}
+
+	return within, nil
+}
+
+// replaced reports whether the encoder wrote a string, a key among them, in place
+// of one that is not valid UTF-8. It writes each byte that is no character as the
+// escape of the character of that number, and decodes as that other string; it
+// writes no character from U+0080 on as an escape otherwise.
+func replaced(node *syntax.Node) bool {
+	// The encoder writes no string on several lines inside an inline table, which
+	// is where every value it is given here goes.
+	if node.Kind != syntax.KindBasicString {
+		return slices.ContainsFunc(node.Children, replaced)
+	}
+
+	const escape = len(`\u0000`)
+
+	for place := 0; place < len(node.Text)-1; place++ {
+		if node.Text[place] != '\\' {
+			continue
+		}
+
+		if node.Text[place+1] == 'u' && place+escape <= len(node.Text) {
+			code, err := strconv.ParseUint(string(node.Text[place+2:place+escape]), 16, 16)
+			if err == nil && code >= utf8.RuneSelf {
+				return true
+			}
+		}
+
+		// What follows a backslash is not the start of an escape.
+		place++
+	}
+
+	return false
 }
 
 // canonical respells the value node, which decodes as read: its scalars and keys.
