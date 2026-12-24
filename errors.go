@@ -36,14 +36,15 @@ var (
 // string, and a character of the message that does not print is written as its
 // escape. Key and Msg themselves hold the document's characters as they are.
 type Error struct {
-	// Err is ErrInvalid, ErrDecode, ErrViolation or ErrInternal.
+	// Err is the sentinel the failure wraps: ErrInvalid, ErrDecode, ErrViolation or
+	// ErrInternal, and for an edit that is refused ErrNotFound, ErrConflict or ErrValue.
 	Err error
 	// Line and Column are 1-based, Column counting characters; both are zero when the
 	// failure has no single place.
 	Line   int
 	Column int
-	// Key is the dotted key the failure concerns, when there is one; for a
-	// violation, an array's element is its index, in decimal.
+	// Key is the dotted key the failure concerns, when there is one; for a violation
+	// and for an edit that is refused, an array's element is its index, in decimal.
 	Key []string
 	// Msg says what is wrong.
 	Msg string

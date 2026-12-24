@@ -1145,3 +1145,60 @@ func paths(value any, at toml.Path, into *[]located) {
 		}
 	}
 }
+
+// TestARefusedEditIsAnError holds a refused edit to what Error documents: its Err is
+// the sentinel itself, and its Key the path, an element as its index in decimal.
+func TestARefusedEditIsAnError(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		edit func(*toml.Document) error
+		want error
+		key  string
+	}{
+		{
+			"nothing at the path",
+			func(d *toml.Document) error { return d.Set(toml.Key("list").Index(5), 1) },
+			toml.ErrNotFound,
+			"list.5",
+		},
+		{
+			"a path the document does not fit",
+			func(d *toml.Document) error { return d.Set(toml.Key("name", "x"), 1) },
+			toml.ErrConflict,
+			"name.x",
+		},
+		{
+			"a value TOML cannot hold",
+			func(d *toml.Document) error { return d.Set(toml.Key("list").Index(0), nil) },
+			toml.ErrValue,
+			"list.0",
+		},
+		{"the root", func(d *toml.Document) error { return d.Delete(toml.Path{}) }, toml.ErrConflict, ""},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc, err := toml.Parse([]byte("name = \"n\"\nlist = [1]\n"))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+
+			refusal, ok := errors.AsType[*toml.Error](test.edit(doc))
+			if !ok {
+				t.Fatal("the edit gave no *Error")
+			}
+
+			if refusal.Err != test.want { //nolint:err113,errorlint // Err is documented as the sentinel itself.
+				t.Errorf("Err = %v, want %v itself", refusal.Err, test.want)
+			}
+
+			if got := strings.Join(refusal.Key, "."); got != test.key {
+				t.Errorf("Key = %q, want %q", got, test.key)
+			}
+		})
+	}
+}

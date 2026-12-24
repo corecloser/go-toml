@@ -16,8 +16,11 @@ import (
 // document: a document is validated against it, and its x-tombi-table-keys-order
 // annotations order a table's keys when formatting. A document is read as JSON reads:
 // a table is an object, a date-time, a date or a time a string, its RFC 3339 text;
-// nan and inf are not JSON numbers, and break any schema. A nil *Schema is no schema,
-// as is the zero Schema: it orders nothing, and [Document.Validate] refuses it.
+// nan and inf are not JSON numbers: a schema that applies to such a value refuses
+// it whatever it holds, a description alone included, unless it is the schema that
+// accepts everything, {} or true; a value no schema applies to is let through. A
+// nil *Schema is no schema, as is the zero Schema: it orders nothing, and
+// [Document.Validate] refuses it.
 type Schema struct {
 	compiled *schema.Schema
 }

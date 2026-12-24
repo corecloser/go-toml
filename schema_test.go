@@ -335,3 +335,58 @@ func TestSchemaDirective(t *testing.T) {
 		}
 	}
 }
+
+// TestNanAndInfUnderASchema holds nan and inf, which are no JSON numbers, to what
+// Schema says of them: refused by a schema that applies to the value, whatever it
+// holds, and let through by the schema that accepts everything and where no schema
+// applies to the value.
+func TestNanAndInfUnderASchema(t *testing.T) {
+	t.Parallel()
+
+	accepting := []string{
+		`{}`,
+		`true`,
+		`{"type": "object"}`,
+		`{"required": ["x"]}`,
+		`{"properties": {"x": {}}}`,
+		`{"properties": {"x": true}, "additionalProperties": false}`,
+		`{"x-tombi-table-keys-order": "ascending"}`,
+	}
+
+	applying := []string{
+		`{"properties": {"x": {"type": "number"}}}`,
+		`{"properties": {"x": {"type": "string"}}}`,
+		`{"properties": {"x": {"minimum": 0}}}`,
+		`{"properties": {"x": {"enum": [1, 2]}}}`,
+		`{"properties": {"x": {"not": {"type": "string"}}}}`,
+		`{"properties": {"x": {"minLength": 3}}}`,
+		`{"properties": {"x": {"anyOf": [{"type": "number"}, {"type": "string"}]}}}`,
+		`{"additionalProperties": {"type": "number"}}`,
+		`{"properties": {"x": {"description": "a ratio"}}}`,
+		`{"properties": {"x": {"$comment": "a ratio"}}}`,
+		`{"properties": {"x": {"default": 1}}}`,
+		`{"properties": {"x": {"nobodysKeyword": 1}}}`,
+		`{"properties": {"x": {"maxItems": 1}}}`,
+		`{"patternProperties": {"^x$": {"title": "a ratio"}}}`,
+	}
+
+	for _, value := range []string{"nan", "+nan", "inf", "-inf"} {
+		doc, err := toml.Parse([]byte("x = " + value + "\n"))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+
+		for _, content := range accepting {
+			if err := doc.Validate(loadSchema(t, content)); err != nil {
+				t.Errorf("x = %s under %s: Validate = %v, want nil", value, content, err)
+			}
+		}
+
+		for _, content := range applying {
+			violations, ok := errors.AsType[toml.Violations](doc.Validate(loadSchema(t, content)))
+			if !ok || len(violations) != 1 || strings.Join(violations[0].Key, ".") != "x" {
+				t.Errorf("x = %s under %s: Validate = %v, want one violation at x", value, content, violations)
+			}
+		}
+	}
+}
