@@ -3,7 +3,8 @@
 //	tomlfmt [--check] [--schema <file>] [<file>…]
 //	tomlfmt --version
 //
-// With files, each is formatted in place, atomically; with none, standard input is
+// With files, each is formatted in place, atomically, a symbolic link staying one
+// and the file it names being the one written; with none, standard input is
 // formatted to standard output. --check writes nothing: it prints the unified diff of
 // each file whose formatted form differs, and exits 1 if any does.
 //
@@ -290,8 +291,23 @@ func report(name string, source, formatted []byte, stdout io.Writer) int {
 
 // replace writes data over path atomically, keeping path's mode: the write
 // creates the file anew, with the mode the umask leaves, so the mode is set again
-// after it.
+// after it. The file written is the one a symbolic link at path names: the write
+// puts a file at the name it is given, which would take the link's place and
+// leave the file it named as it was.
 func replace(path string, data []byte) error {
+	named, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errIO, err)
+	}
+
+	// Only a link is followed: following resolves every part of a name, which
+	// some Windows volumes refuse for a file that opens as it is.
+	if named.Mode()&os.ModeSymlink != 0 {
+		if path, err = filepath.EvalSymlinks(path); err != nil {
+			return fmt.Errorf("%w: %w", errIO, err)
+		}
+	}
+
 	info, err := xos.Stat(path)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errIO, err)
