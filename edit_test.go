@@ -444,8 +444,8 @@ func TestSetWritesEveryCharacter(t *testing.T) {
 			}
 
 			var read struct {
-				Keep int
-				V    any
+				Keep int `toml:"keep"`
+				V    any `toml:"v"`
 			}
 
 			if err := doc.Decode(&read); err != nil {
@@ -488,8 +488,8 @@ func TestSetWritesATimeInItsZone(t *testing.T) {
 		}
 
 		var read struct {
-			Keep int
-			V    time.Time
+			Keep int       `toml:"keep"`
+			V    time.Time `toml:"v"`
 		}
 
 		if err := doc.Decode(&read); err != nil {

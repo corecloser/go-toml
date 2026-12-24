@@ -49,7 +49,7 @@ type Document struct {
 func Parse(src []byte) (*Document, error) {
 	src = bytes.Clone(src)
 
-	if err := validate(src); err != nil {
+	if _, err := validate(src); err != nil {
 		return nil, err
 	}
 
@@ -99,8 +99,13 @@ func (d *Document) tree() *syntax.Node {
 // a boolean, an integer out of its field's range. An integer is accepted into a
 // float field. As with [Parse], the time can grow with the square of the keys of the
 // document.
+//
+// A field's key is the name its toml tag gives it, or else its Go name, and a key is
+// a field's only when it is that, case included: NAME has no field whose key is
+// name.
 func Decode(src []byte, value any) error {
-	if err := validate(src); err != nil {
+	read, err := validate(src)
+	if err != nil {
 		return err
 	}
 
@@ -111,21 +116,23 @@ func Decode(src []byte, value any) error {
 		return wrap(src, err, ErrDecode)
 	}
 
-	return nil
+	return exact(src, read, value)
 }
 
-func validate(src []byte) error {
+// validate returns src decoded into an untyped value, when it is TOML this package
+// reads.
+func validate(src []byte) (map[string]any, error) {
 	var read map[string]any
 
 	if err := gotoml.Unmarshal(src, &read); err != nil {
-		return wrap(src, err, ErrInvalid)
+		return nil, wrap(src, err, ErrInvalid)
 	}
 
 	if tooDeep(read) {
-		return &Error{Err: ErrInvalid, Msg: errDeep}
+		return nil, &Error{Err: ErrInvalid, Msg: errDeep}
 	}
 
-	return nil
+	return read, nil
 }
 
 // deepest is how many tables and arrays a document may nest, its root not counted.

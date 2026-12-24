@@ -35,6 +35,10 @@ TOML file, as a limen lint and fix lane.
   edits the same parse. Strict by policy, with no options: an unknown key is an
   error, as is a value its field cannot hold (an integer into a string or a boolean,
   an integer out of its field's range); an integer is accepted into a float field.
+  The decoder underneath is looser than that, and a check of this package's own
+  refuses what it lets through:
+  - a key is a field's only when it is the field's key, case included: the name its
+    `toml` tag gives it, or else its Go name.
   Errors carry line and column. Built on
   `pelletier/go-toml/v2`'s decoder; consumers never import go-toml themselves, so it
   can be replaced behind the API. `LocalDate`, `LocalTime` and `LocalDateTime` are
