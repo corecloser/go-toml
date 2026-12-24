@@ -41,7 +41,8 @@ type Document struct {
 	root *syntax.Node
 }
 
-// Parse parses src, which must be TOML 1.1. The document keeps its own copy of src.
+// Parse parses src, which must be TOML 1.1, its tables and arrays nested no more than
+// a hundred deep. The document keeps its own copy of src.
 func Parse(src []byte) (*Document, error) {
 	src = bytes.Clone(src)
 
@@ -99,13 +100,51 @@ func Decode(src []byte, value any) error {
 }
 
 func validate(src []byte) error {
-	var discard map[string]any
+	var read map[string]any
 
-	if err := gotoml.Unmarshal(src, &discard); err != nil {
+	if err := gotoml.Unmarshal(src, &read); err != nil {
 		return wrap(src, err, ErrInvalid)
 	}
 
+	if tooDeep(read) {
+		return &Error{Err: ErrInvalid, Msg: errDeep}
+	}
+
 	return nil
+}
+
+// deepest is how many tables and arrays a document may nest, its root not counted.
+// What formatting writes grows with the square of it.
+const deepest = 100
+
+const errDeep = "tables and arrays nested more than 100 deep"
+
+// tooDeep reports whether a decoded document nests tables and arrays past deepest.
+func tooDeep(doc map[string]any) bool {
+	return nests(doc, deepest+1)
+}
+
+// nests reports whether value nests tables and arrays, itself counted, more than
+// room deep.
+func nests(value any, room int) bool {
+	switch held := value.(type) {
+	case map[string]any:
+		for _, member := range held {
+			if room == 0 || nests(member, room-1) {
+				return true
+			}
+		}
+	case []any:
+		for _, element := range held {
+			if room == 0 || nests(element, room-1) {
+				return true
+			}
+		}
+	default:
+		return false
+	}
+
+	return room == 0
 }
 
 // wrap turns a go-toml error about src into an [Error] wrapping sentinel.

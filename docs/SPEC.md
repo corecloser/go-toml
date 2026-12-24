@@ -43,7 +43,10 @@ TOML file, as a limen lint and fix lane.
   what types of this package's own would carry in their place, and a test fails
   when an upgrade changes them.
 - **TOML 1.1, fully**, reading and writing. Invalid input is an error with line,
-  column and what was expected.
+  column and what was expected. One bound is the library's own: tables and arrays
+  nest at most a hundred deep, the root not counted. A document past it is invalid
+  input, and an edit that would take a document past it is refused, since what
+  formatting writes grows with the square of the nesting.
 - **Editing by byte range.** A `Path` names a value by keys and indices
   (`Key("tools", "fmt").Index(0)`). Each edit says the form it writes, since the
   form is the author's choice, not something to guess:
