@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,10 +28,15 @@ var ErrValue = errors.New("no TOML value for it")
 var (
 	errNil     = errors.New("nil")
 	errNotText = errors.New("a string that is not valid UTF-8")
+	errZone    = errors.New("a time in a zone that is not whole minutes from UTC")
 )
 
 // Value returns the value of v as a syntax tree, and as the decoder reads it back.
 func Value(value any) (*syntax.Node, any, error) {
+	if err := writable(reflect.ValueOf(value)); err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", ErrValue, err)
+	}
+
 	var text bytes.Buffer
 
 	encoder := gotoml.NewEncoder(&text)
@@ -66,6 +72,73 @@ func Value(value any) (*syntax.Node, any, error) {
 	}
 
 	return nil, nil, fmt.Errorf("%w: %w", ErrValue, errNil)
+}
+
+// writable refuses what the encoder writes as another value with no word of it: a
+// time in a zone with seconds to its offset, which TOML has no way to write and
+// the encoder drops, moving the instant. It looks where the encoder does: through
+// pointers, in the fields of a struct that it writes, the members of a map and the
+// elements of an array, and not inside what writes itself as text.
+func writable(value reflect.Value) error {
+	if !value.IsValid() {
+		return nil
+	}
+
+	// A pointer to a time is a time, and to what writes itself as text, text.
+	if value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface {
+		return writable(value.Elem())
+	}
+
+	if whole, err := atomic(value); whole || err != nil {
+		return err
+	}
+
+	for _, held := range inside(value) {
+		if err := writable(held); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// atomic tells whether a value is one the encoder writes with nothing in it to
+// look at, a time or what writes itself as text, and refuses a time in a zone it
+// cannot write.
+func atomic(value reflect.Value) (bool, error) {
+	// What an embedded interface of an unexported type holds, reflection hands to
+	// nobody: a time there cannot be asked its zone.
+	if value.CanInterface() {
+		if at, isTime := reflect.TypeAssert[time.Time](value); isTime {
+			if _, offset := at.Zone(); offset%int(time.Minute/time.Second) != 0 {
+				return true, errZone
+			}
+
+			return true, nil
+		}
+	}
+
+	return textual(value.Type()), nil
+}
+
+// inside is what a struct, a map or an array holds that the encoder writes.
+func inside(value reflect.Value) []reflect.Value {
+	var within []reflect.Value
+
+	switch value.Kind() { //nolint:exhaustive // every other kind holds nothing.
+	case reflect.Struct:
+		return held(value)
+	case reflect.Map:
+		for members := value.MapRange(); members.Next(); {
+			within = append(within, members.Value())
+		}
+	case reflect.Slice, reflect.Array:
+		for index := range value.Len() {
+			within = append(within, value.Index(index))
+		}
+	}
+
+	return within
 }
 
 // replaced reports whether the encoder wrote a string, a key among them, in place

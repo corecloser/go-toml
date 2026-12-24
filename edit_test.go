@@ -430,12 +430,67 @@ func TestSetWritesEveryCharacter(t *testing.T) {
 	}
 }
 
+// TestSetWritesATimeInItsZone holds Set to the instant and the offset of a time in
+// each zone TOML writes, and to leaving alone a time it is not asked to write.
+func TestSetWritesATimeInItsZone(t *testing.T) {
+	t.Parallel()
+
+	odd := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.FixedZone("odd", 5*60*60+1))
+
+	for _, offset := range []int{0, 60, -60, 5*60*60 + 30*60, -12 * 60 * 60, 14 * 60 * 60} {
+		when := time.Date(2026, time.January, 2, 3, 4, 5, 600, time.FixedZone("", offset))
+		doc := parse(t, []byte("keep = 1\n"))
+
+		if err := doc.Set(toml.Key("v"), when); err != nil {
+			t.Fatalf("Set(a time %d seconds from UTC) = %v", offset, err)
+		}
+
+		var read struct {
+			Keep int
+			V    time.Time
+		}
+
+		if err := doc.Decode(&read); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, written := read.V.Zone(); !read.V.Equal(when) || written != offset {
+			t.Errorf("Set(%v) wrote %v", when, read.V)
+		}
+	}
+
+	// What is not written is not looked at: a field left out, one that is not
+	// exported, and what writes itself as text.
+	doc := parse(t, []byte("keep = 1\n"))
+
+	if err := doc.Set(toml.Key("v"), struct {
+		Out  time.Time `toml:"-"`
+		in   time.Time
+		Text stamped
+		N    int
+	}{Out: odd, in: odd, Text: stamped{odd}, N: 1}); err != nil {
+		t.Fatalf("Set = %v", err)
+	}
+
+	if got, want := string(doc.Bytes()), "keep = 1\nv = { Text = \"odd\", N = 1 }\n"; got != want {
+		t.Errorf("Set wrote\n%s, want\n%s", got, want)
+	}
+}
+
+// stamped holds a time and writes itself as text that is not the time.
+type stamped struct{ At time.Time }
+
+func (stamped) MarshalText() ([]byte, error) { return []byte("odd"), nil }
+
 // TestEditRefuses holds every edit to its errors, and to leaving the document as it
 // was when it fails.
 func TestEditRefuses(t *testing.T) {
 	t.Parallel()
 
 	const source = "name = \"n\"\nlist = [1]\nt = { a = 1 }\n\n[s]\nx = 1\n\n[[bin]]\nn = 1\n"
+
+	// A second past five hours from UTC: no offset TOML writes.
+	odd := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.FixedZone("odd", 5*60*60+1))
 
 	cases := []struct {
 		name string
@@ -531,6 +586,31 @@ func TestEditRefuses(t *testing.T) {
 		{
 			"a string that is not valid UTF-8 among others",
 			func(d *toml.Document) error { return d.Set(toml.Key("z"), []any{"a", []string{"b", "\xa0"}}) },
+			toml.ErrValue,
+		},
+		{
+			"a time in a zone with seconds to it",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), odd) },
+			toml.ErrValue,
+		},
+		{
+			"a time in a zone with seconds to it, pointed at",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), &odd) },
+			toml.ErrValue,
+		},
+		{
+			"a time in a zone with seconds to it, in an array",
+			func(d *toml.Document) error { return d.Append(toml.Key("list"), []any{1, []time.Time{odd}}) },
+			toml.ErrValue,
+		},
+		{
+			"a time in a zone with seconds to it, in a table",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("z"), map[string]any{"at": odd}) },
+			toml.ErrValue,
+		},
+		{
+			"a time in a zone with seconds to it, in a field",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), struct{ At any }{At: [1]*time.Time{&odd}}) },
 			toml.ErrValue,
 		},
 		{
