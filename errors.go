@@ -22,7 +22,8 @@ var (
 	// the input: the syntax tree failing on a document the decoder accepted.
 	ErrInternal = errors.New("internal error in go.farcloser.world/toml")
 	// ErrSchema is wrapped by the error about a file [LoadSchema] cannot use: not a
-	// JSON Schema, or with an annotation this package cannot apply.
+	// JSON Schema, or with an annotation this package cannot apply. It is the error
+	// too of [Document.Validate] given no schema.
 	ErrSchema = schema.ErrInvalid
 	// ErrViolation is wrapped by each of the [Violations] of a schema.
 	ErrViolation = errors.New("does not match the schema")

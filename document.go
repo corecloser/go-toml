@@ -36,7 +36,8 @@ type LocalTime = gotoml.LocalTime
 // offset date-time decodes as a [time.Time].
 type LocalDateTime = gotoml.LocalDateTime
 
-// Document is a parsed TOML document, every byte of it kept.
+// Document is a parsed TOML document, every byte of it kept. The zero Document is
+// the empty document.
 type Document struct {
 	root *syntax.Node
 }
@@ -63,7 +64,7 @@ func Parse(src []byte) (*Document, error) {
 func (d *Document) Bytes() []byte {
 	var buf bytes.Buffer
 
-	d.root.Write(&buf)
+	d.tree().Write(&buf)
 
 	return buf.Bytes()
 }
@@ -72,12 +73,21 @@ func (d *Document) Bytes() []byte {
 // line is a "#:schema <location>" comment. Where the location is relative to is the
 // caller's to say: the document's own file, for tomlfmt.
 func (d *Document) SchemaDirective() (string, bool) {
-	return syntax.Directive(d.root)
+	return syntax.Directive(d.tree())
 }
 
 // Decode reads the document into value, as [Decode] does.
 func (d *Document) Decode(value any) error {
 	return Decode(d.Bytes(), value)
+}
+
+// tree returns the document's syntax tree: an empty one for the zero Document.
+func (d *Document) tree() *syntax.Node {
+	if d.root == nil {
+		return &syntax.Node{Kind: syntax.KindDocument, Children: []*syntax.Node{}}
+	}
+
+	return d.root
 }
 
 // Decode reads src, which must be TOML 1.1, into value, a pointer. A key value has no field

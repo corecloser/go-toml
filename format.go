@@ -10,11 +10,25 @@ import (
 	"go.farcloser.world/toml/internal/order"
 )
 
-// Option changes what [Document.Format] does.
+// Option changes what [Document.Format], [Document.Set], [Document.SetTable] and
+// [Document.Append] do. A nil Option changes nothing.
 type Option func(*options)
 
 type options struct {
 	schema *Schema
+}
+
+// chosen returns what opts ask for.
+func chosen(opts []Option) options {
+	var asked options
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&asked)
+		}
+	}
+
+	return asked
 }
 
 // WithSchema orders each table's keys by the schema's x-tombi-table-keys-order
@@ -22,7 +36,8 @@ type options struct {
 // in the order written. Keys move with the comments on the lines directly above them
 // and the one trailing them, within the lines between two blank lines, never past a
 // table header; elements of arrays, and of arrays of tables, keep their order. A
-// table no annotation covers keeps its keys as written.
+// table no annotation covers keeps its keys as written. A nil schema is none, as is
+// the zero [Schema]: every table keeps its keys as written.
 func WithSchema(s *Schema) Option {
 	return func(o *options) {
 		o.schema = s
@@ -39,21 +54,15 @@ func WithSchema(s *Schema) Option {
 // is checked to mean what the document means; one that does not is an [ErrInternal]
 // error, never returned.
 func (d *Document) Format(opts ...Option) ([]byte, error) {
-	var chosen options
+	root := d.tree()
 
-	for _, opt := range opts {
-		opt(&chosen)
-	}
-
-	root := d.root
-
-	if chosen.schema != nil {
+	if asked := chosen(opts); !asked.schema.none() {
 		instance, err := d.instance()
 		if err != nil {
 			return nil, err
 		}
 
-		root = order.Keys(root, chosen.schema.compiled.Sorter(instance))
+		root = order.Keys(root, asked.schema.compiled.Sorter(instance))
 	}
 
 	formatted := format.Document(root)
