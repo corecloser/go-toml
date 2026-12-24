@@ -70,8 +70,10 @@ func (d *Document) Bytes() []byte {
 }
 
 // SchemaDirective returns the schema the document names, as written, if its first
-// line is a "#:schema <location>" comment. Where the location is relative to is the
-// caller's to say: the document's own file, for tomlfmt.
+// line that is not blank is a "#:schema <location>" comment. Where the location is relative to is the
+// caller's to say: the document's own file, for tomlfmt. No edit moves or removes
+// that line: a key or a table goes below it, and it is not among the comments
+// that go with the first of them.
 func (d *Document) SchemaDirective() (string, bool) {
 	return syntax.Directive(d.tree())
 }

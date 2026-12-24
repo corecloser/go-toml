@@ -286,18 +286,26 @@ func TestLoadSchemaRefuses(t *testing.T) {
 	})
 }
 
-// TestSchemaDirective holds the directive to the document's first line, and to its
-// exact spelling.
+// TestSchemaDirective holds the directive to the document's first line that is not
+// blank, wherever on it, and to its exact spelling.
 func TestSchemaDirective(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]string{
-		"#:schema ./a.json\n":      "./a.json",
-		"#:schema  a b.json  \n":   "a b.json",
-		"#:schema\n":               "",
-		"#:schemata a.json\n":      "",
-		"a = 1\n#:schema a.json\n": "",
-		" #:schema a.json\n":       "",
+		"#:schema ./a.json\n":               "./a.json",
+		"#:schema  a b.json  \n":            "a b.json",
+		"#:schema\n":                        "",
+		"#:schemata a.json\n":               "",
+		"a = 1\n#:schema a.json\n":          "",
+		" #:schema a.json\n":                "a.json",
+		"\n#:schema a.json\n":               "a.json",
+		"\n \t\n\t #:schema a.json":         "a.json",
+		"\r\n#:schema a.json\r\n":           "a.json",
+		"# a banner\n#:schema a.json\n":     "",
+		"\n# a banner\n\n#:schema a.json\n": "",
+		"[t]\n#:schema a.json\n":            "",
+		"\n":                                "",
+		"":                                  "",
 	}
 
 	for source, want := range cases {
@@ -308,6 +316,22 @@ func TestSchemaDirective(t *testing.T) {
 
 		if got, ok := doc.SchemaDirective(); got != want || ok != (want != "") {
 			t.Errorf("SchemaDirective of %q = %q, %t, want %q", source, got, ok, want)
+		}
+
+		// Formatting neither makes a directive of a line that was none, nor
+		// unmakes one.
+		formatted, err := doc.Format()
+		if err != nil {
+			t.Fatalf("Format(%q): %v", source, err)
+		}
+
+		again, err := toml.Parse(formatted)
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", formatted, err)
+		}
+
+		if got, _ := again.SchemaDirective(); got != want {
+			t.Errorf("SchemaDirective of %q formatted, %q, = %q, want %q", source, formatted, got, want)
 		}
 	}
 }

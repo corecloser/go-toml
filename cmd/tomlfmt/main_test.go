@@ -383,6 +383,24 @@ func TestSchemaDirective(t *testing.T) {
 		t.Fatalf("the file holds %q, want %q", content, want)
 	}
 
+	// The same file formatted is formatted: a directive under blank lines, or after
+	// whitespace, is one before the first run moves it to the first line.
+	for _, above := range []string{"\n", "\n\n  ", "\t"} {
+		later := writeBeside(t, nested, "later.toml", above+"#:schema ../schema.json\nb = 1\na = 2\n")
+
+		if got := tomlfmt(t, "", later); got.code != exitDone {
+			t.Fatalf("tomlfmt on a file naming its schema after %q = %+v, want exit 0", above, got)
+		}
+
+		if content, want := readFile(t, later), "#:schema ../schema.json\na = 2\nb = 1\n"; content != want {
+			t.Fatalf("after %q the file holds %q, want %q", above, content, want)
+		}
+
+		if got := tomlfmt(t, "", "--check", later); got.code != exitDone || got.stdout != "" {
+			t.Fatalf("tomlfmt --check on the file it formatted = %+v, want exit 0", got)
+		}
+	}
+
 	unordered := writeBeside(t, dir, "unordered.json", `{"x-tombi-table-keys-order": "descending"}`)
 
 	if got := tomlfmt(t, "", "--schema", unordered, path); got.code != exitDone {

@@ -9,7 +9,7 @@
 // each file whose formatted form differs, and exits 1 if any does.
 //
 // A JSON Schema, given by --schema or named by a "#:schema <path>" directive on a
-// file's first line (relative to the file; --schema wins), validates the file and
+// file's first line that is not blank (relative to the file; --schema wins), validates the file and
 // orders its tables' keys by its x-tombi-table-keys-order annotations. A file that
 // breaks its schema is reported, every violation with its line, column and key, and
 // left as it is. A schema is a local file, never fetched. On Windows it is read only

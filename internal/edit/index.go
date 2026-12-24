@@ -54,9 +54,10 @@ func (l line) commentOnly() bool {
 	return l.keyValue == nil && l.header == nil && l.comment
 }
 
-// section is the root's lines before the first header, or a header and the lines
-// after it up to the next: lines from first, the comments directly above a header
-// included, to end, excluded.
+// section is the root's lines before the first header, the schema directive and
+// what is above it left out, or a header and the lines after it up to the next:
+// lines from first, the comments directly above a header included, to end,
+// excluded.
 type section struct {
 	path   []string
 	header *syntax.Node
@@ -85,10 +86,14 @@ type pair struct {
 
 // Document is a parsed document indexed for editing.
 type Document struct {
-	src      []byte
-	root     *syntax.Node
-	offsets  map[*syntax.Node]int
-	lines    []line
+	src     []byte
+	root    *syntax.Node
+	offsets map[*syntax.Node]int
+	lines   []line
+	// body is the first line an edit may write, move or remove: the one after
+	// the schema directive, which is the document's and no key's or table's, and
+	// the first line when there is no directive.
+	body     int
 	sections []section
 }
 
@@ -150,12 +155,17 @@ func (d *Document) split() {
 		current.end = len(d.src)
 		d.lines = append(d.lines, current)
 	}
+
+	if _, ok := syntax.Directive(d.root); ok {
+		// The directive is the first line that is not blank.
+		d.body = 1 + slices.IndexFunc(d.lines, func(each line) bool { return !each.blank() })
+	}
 }
 
 func (d *Document) section() {
 	var tables syntax.Tables
 
-	open := section{path: []string{}}
+	open := section{path: []string{}, first: d.body, head: d.body}
 
 	for i, current := range d.lines {
 		if current.header == nil {
