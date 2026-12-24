@@ -3,6 +3,7 @@ package toml_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -210,6 +211,78 @@ func TestDecodeTakesEachKeyAsWritten(t *testing.T) {
 
 	if len(untyped) != 3 {
 		t.Fatalf("Decode into an untyped value = %v, want three keys", untyped)
+	}
+}
+
+type instant struct {
+	At time.Time `toml:"at"`
+}
+
+type timed struct {
+	At        time.Time            `toml:"at"`
+	Pointed   *time.Time           `toml:"pointed"`
+	Several   []time.Time          `toml:"several"`
+	Named     map[string]time.Time `toml:"named"`
+	In        instant              `toml:"in"`
+	Local     toml.LocalDateTime   `toml:"local"`
+	Day       toml.LocalDate       `toml:"day"`
+	Hour      toml.LocalTime       `toml:"hour"`
+	Any       any                  `toml:"any"`
+	Spelled   string               `toml:"spelled"`
+	Unsettled []any                `toml:"unsettled"`
+}
+
+// TestDecodeRefusesATimeInNoZoneIntoATime holds Decode to what a time.Time is, an
+// instant: a date-time, a date or a time in no zone names none, and is no more
+// read in the zone of the machine.
+func TestDecodeRefusesATimeInNoZoneIntoATime(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]refused{
+		"a date-time":         {"at = 1979-05-27T07:32:00\n", 1, 1, "at", "a local date-time"},
+		"a date":              {"at = 1979-05-27\n", 1, 1, "at", "a local date"},
+		"a time":              {"at = 07:32:00\n", 1, 1, "at", "a local time"},
+		"through a pointer":   {"pointed = 1979-05-27T07:32:00\n", 1, 1, "pointed", "a local date-time"},
+		"in an array":         {"several = [1979-05-27T07:32:00Z, 1979-05-27]\n", 1, 34, "several", "a local date"},
+		"in a map":            {"[named]\na = 1979-05-27T07:32:00Z\nb = 07:32:00\n", 3, 1, "named.b", "a local time"},
+		"in a table":          {"[in]\nat = 1979-05-27 07:32:00\n", 2, 1, "in.at", "a local date-time"},
+		"the first of two":    {"pointed = 07:32:00\nat = 1979-05-27\n", 1, 1, "pointed", "a local time"},
+		"after a key in case": {"AT = 1979-05-27T07:32:00Z\nat = 1979-05-27\n", 1, 1, "AT", "unknown key"},
+	}
+
+	turnsDown(t, cases, func() any { return new(timed) })
+}
+
+// TestDecodeReadsATimeWhereItFits holds Decode to the values a refusal must not
+// reach: an offset date-time into a time.Time, and a date or a time in no zone into
+// its own type, an untyped value or a text.
+func TestDecodeReadsATimeWhereItFits(t *testing.T) {
+	t.Parallel()
+
+	src := "at = 1979-05-27T07:32:00-08:00\npointed = 1979-05-27T07:32:00Z\nseveral = [1979-05-27T07:32:00Z]\n" +
+		"local = 1979-05-27T07:32:00\nday = 1979-05-27\nhour = 07:32:00\nany = 1979-05-27\n" +
+		"spelled = \"1979-05-27\"\nunsettled = [07:32:00, 1979-05-27T07:32:00]\n[named]\na = 1979-05-27T07:32:00Z\n"
+
+	var got timed
+	if err := toml.Decode([]byte(src), &got); err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	instant := time.Date(1979, time.May, 27, 7, 32, 0, 0, time.UTC)
+
+	if !got.At.Equal(instant.Add(8*time.Hour)) || got.Pointed == nil || !got.Pointed.Equal(instant) ||
+		len(got.Several) != 1 || !got.Named["a"].Equal(instant) {
+		t.Errorf("the instants are %v, %v, %v and %v", got.At, got.Pointed, got.Several, got.Named)
+	}
+
+	if got.Local.String() != "1979-05-27T07:32:00" || got.Day.String() != "1979-05-27" ||
+		got.Hour.String() != "07:32:00" {
+		t.Errorf("the local values are %v, %v and %v", got.Local, got.Day, got.Hour)
+	}
+
+	if _, local := got.Any.(toml.LocalDate); !local || got.Spelled != "1979-05-27" ||
+		!slices.Equal(got.Unsettled, []any{toml.LocalTime{Hour: 7, Minute: 32}, got.Local}) {
+		t.Errorf("the untyped values are %v, %q and %v", got.Any, got.Spelled, got.Unsettled)
 	}
 }
 

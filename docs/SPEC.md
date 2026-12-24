@@ -41,7 +41,9 @@ TOML file, as a limen lint and fix lane.
     `toml` tag gives it, or else its Go name;
   - a table is an error into a slice or an array, which hold an array or the tables
     of an array of tables;
-  - an array of more elements than the Go array it is read into is an error.
+  - an array of more elements than the Go array it is read into is an error;
+  - a date-time, a date or a time in no zone is an error into a `time.Time`, which
+    is an instant.
   Errors carry line and column. Built on
   `pelletier/go-toml/v2`'s decoder; consumers never import go-toml themselves, so it
   can be replaced behind the API. `LocalDate`, `LocalTime` and `LocalDateTime` are

@@ -110,6 +110,9 @@ func (d *Document) tree() *syntax.Node {
 //
 // An array of more elements than the Go array it is read into is an error: none is
 // dropped.
+//
+// A date-time, a date or a time in no zone is an error into a time.Time, which is
+// an instant: [LocalDateTime], [LocalDate] and [LocalTime] hold them.
 func Decode(src []byte, value any) error {
 	read, err := validate(src)
 	if err != nil {

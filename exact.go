@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.farcloser.world/toml/internal/locate"
 	"go.farcloser.world/toml/internal/syntax"
@@ -18,7 +19,8 @@ import (
 //     document fill one field;
 //   - a table that is not written inline, read into a slice or an array as an
 //     element;
-//   - an array of more elements than the Go array it is read into, cut to it.
+//   - an array of more elements than the Go array it is read into, cut to it;
+//   - a date or a time in no zone, read into a time.Time in the zone of the machine.
 func exact(src []byte, read map[string]any, into any) error {
 	held := checker{src: src, keys: map[reflect.Type]map[string][]int{}}
 
@@ -103,6 +105,12 @@ func (c *checker) check(read any, into reflect.Value) {
 		if arrayed {
 			c.checkArray(held, into)
 		}
+	case LocalDateTime:
+		c.zoneless(into, "date-time")
+	case LocalDate:
+		c.zoneless(into, "date")
+	case LocalTime:
+		c.zoneless(into, "time")
 	}
 }
 
@@ -156,6 +164,13 @@ func (c *checker) checkArray(array []any, into reflect.Value) {
 		}
 
 		c.path = c.path[:len(c.path)-1]
+	}
+}
+
+// zoneless refuses a date or a time in no zone that was read into a time.Time.
+func (c *checker) zoneless(into reflect.Value, what string) {
+	if into.Type() == reflect.TypeFor[time.Time]() {
+		c.refuse("a local " + what + " is in no zone: a time.Time cannot hold it")
 	}
 }
 
