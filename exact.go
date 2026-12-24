@@ -17,7 +17,8 @@ import (
 //   - a key matched to a field whatever the case of either, so that two keys of a
 //     document fill one field;
 //   - a table that is not written inline, read into a slice or an array as an
-//     element.
+//     element;
+//   - an array of more elements than the Go array it is read into, cut to it.
 func exact(src []byte, read map[string]any, into any) error {
 	held := checker{src: src, keys: map[reflect.Type]map[string][]int{}}
 
@@ -137,6 +138,12 @@ func (c *checker) checkTable(table map[string]any, into reflect.Value) {
 // checkArray checks each element of an array as it was decoded into a slice or an
 // array.
 func (c *checker) checkArray(array []any, into reflect.Value) {
+	if into.Kind() == reflect.Array && len(array) > into.Len() {
+		c.refuse(
+			"an array of " + strconv.Itoa(len(array)) + " elements does not fit one of " + strconv.Itoa(into.Len()),
+		)
+	}
+
 	for place, element := range array {
 		c.path = append(c.path, strconv.Itoa(place))
 

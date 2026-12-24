@@ -214,6 +214,8 @@ func TestDecodeTakesEachKeyAsWritten(t *testing.T) {
 }
 
 type shaped struct {
+	Pair   [2]int             `toml:"pair"`
+	Pairs  [][2]int           `toml:"pairs"`
 	Items  []inner            `toml:"items"`
 	Fixed  [2]inner           `toml:"fixed"`
 	Named  map[string][]inner `toml:"named"`
@@ -256,6 +258,42 @@ func TestDecodeRefusesATableIntoAnArray(t *testing.T) {
 			t.Fatalf("Decode = %v, want an *Error wrapping ErrDecode about no key", refusal)
 		}
 	})
+}
+
+// TestDecodeRefusesAnArrayLongerThanItsOwn holds Decode to every element of an
+// array: one more than the Go array it is read into has is not dropped.
+func TestDecodeRefusesAnArrayLongerThanItsOwn(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]refused{
+		"numbers": {"pair = [1, 2, 3]\n", 1, 1, "pair", "an array of 3 elements does not fit one of 2"},
+		"tables": {
+			"fixed = [{}, {}, {}, {}]\n",
+			1,
+			1,
+			"fixed",
+			"an array of 4 elements does not fit one of 2",
+		},
+		"in an array": {
+			"nested = [[]]\npairs = [[1, 2], [1, 2, 3]]\n",
+			2,
+			18,
+			"pairs",
+			"an array of 3 elements",
+		},
+		"before what it has": {"fixed = [{ ON = true }, {}, { ON = true }]\n", 1, 1, "fixed", "an array of 3 elements"},
+	}
+
+	turnsDown(t, cases, func() any { return new(shaped) })
+
+	var got shaped
+	if err := toml.Decode(
+		[]byte("pair = [1]\nfixed = [{ on = true }, {}]\n"),
+		&got,
+	); err != nil || got.Pair[0] != 1 ||
+		!got.Fixed[0].On {
+		t.Errorf("Decode = %v, %+v; want an array no longer than the Go array read", err, got)
+	}
 }
 
 // TestDecodeReadsTablesIntoAnArrayOfThem holds Decode to the tables a slice and an

@@ -40,7 +40,8 @@ TOML file, as a limen lint and fix lane.
   - a key is a field's only when it is the field's key, case included: the name its
     `toml` tag gives it, or else its Go name;
   - a table is an error into a slice or an array, which hold an array or the tables
-    of an array of tables.
+    of an array of tables;
+  - an array of more elements than the Go array it is read into is an error.
   Errors carry line and column. Built on
   `pelletier/go-toml/v2`'s decoder; consumers never import go-toml themselves, so it
   can be replaced behind the API. `LocalDate`, `LocalTime` and `LocalDateTime` are

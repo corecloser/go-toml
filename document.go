@@ -107,6 +107,9 @@ func (d *Document) tree() *syntax.Node {
 // A slice or an array holds an array, and the tables of an array of tables. A table
 // that is not one of those is an error into it: [items] into a slice, where
 // [[items]] is meant.
+//
+// An array of more elements than the Go array it is read into is an error: none is
+// dropped.
 func Decode(src []byte, value any) error {
 	read, err := validate(src)
 	if err != nil {
