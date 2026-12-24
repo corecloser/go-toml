@@ -14,11 +14,11 @@ import (
 // fitted is what the documents of these tests are decoded into: they fit it
 // but for the key each is about.
 type fitted struct {
-	Name string `toml:"name"`
-	Sub  within `toml:"sub"`
+	Name string    `toml:"name"`
+	Sub  fittedSub `toml:"sub"`
 }
 
-type within struct {
+type fittedSub struct {
 	A int `toml:"a"`
 }
 
