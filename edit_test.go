@@ -477,6 +477,46 @@ func TestSetWritesATimeInItsZone(t *testing.T) {
 	}
 }
 
+// TestSetWritesAValueThatNests holds Set to writing a value that nests and ends:
+// only one with no end is refused as holding itself.
+func TestSetWritesAValueThatNests(t *testing.T) {
+	t.Parallel()
+
+	var nested any = 1
+
+	for range 20 {
+		inner := nested
+		nested = []any{&inner}
+	}
+
+	doc := parse(t, []byte("keep = 1\n"))
+
+	if err := doc.Set(toml.Key("v"), nested); err != nil {
+		t.Fatalf("Set = %v", err)
+	}
+
+	want := "keep = 1\nv = " + strings.Repeat("[", 20) + "1" + strings.Repeat("]", 20) + "\n"
+	if got := string(doc.Bytes()); got != want {
+		t.Errorf("Set wrote\n%s, want\n%s", got, want)
+	}
+}
+
+// chain is a value that can hold itself.
+type chain struct {
+	Next *chain
+	N    int
+}
+
+// nest and web are an array and a table that can hold themselves with no pointer
+// between.
+type (
+	nest []nest
+	web  map[string]web
+)
+
+// loop is a pointer that can point at itself.
+type loop *loop
+
 // stamped holds a time and writes itself as text that is not the time.
 type stamped struct{ At time.Time }
 
@@ -488,6 +528,27 @@ func TestEditRefuses(t *testing.T) {
 	t.Parallel()
 
 	const source = "name = \"n\"\nlist = [1]\nt = { a = 1 }\n\n[s]\nx = 1\n\n[[bin]]\nn = 1\n"
+
+	// Values that hold themselves: through a pointer, as a member, as an element,
+	// and a pointer to itself.
+	chained := &chain{N: 1}
+	chained.Next = chained
+
+	within := map[string]any{"n": 1}
+	within["self"] = within
+
+	among := []any{1}
+	among[0] = among
+
+	var pointed loop
+
+	pointed = &pointed
+
+	nested := nest{nil}
+	nested[0] = nested
+
+	webbed := web{}
+	webbed["self"] = webbed
 
 	// A second past five hours from UTC: no offset TOML writes.
 	odd := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.FixedZone("odd", 5*60*60+1))
@@ -611,6 +672,36 @@ func TestEditRefuses(t *testing.T) {
 		{
 			"a time in a zone with seconds to it, in a field",
 			func(d *toml.Document) error { return d.Set(toml.Key("z"), struct{ At any }{At: [1]*time.Time{&odd}}) },
+			toml.ErrValue,
+		},
+		{
+			"a struct that holds itself",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), chained) },
+			toml.ErrValue,
+		},
+		{
+			"a table that holds itself",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("z"), within) },
+			toml.ErrValue,
+		},
+		{
+			"an array that holds itself",
+			func(d *toml.Document) error { return d.Append(toml.Key("list"), among) },
+			toml.ErrValue,
+		},
+		{
+			"an array of its own type that holds itself",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), nested) },
+			toml.ErrValue,
+		},
+		{
+			"a table of its own type that holds itself",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), webbed) },
+			toml.ErrValue,
+		},
+		{
+			"a pointer to itself",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), pointed) },
 			toml.ErrValue,
 		},
 		{

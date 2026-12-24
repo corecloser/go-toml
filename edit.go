@@ -29,7 +29,7 @@ var (
 	// ErrValue is wrapped by the error about a Go value TOML cannot hold: nil, an
 	// unsigned integer past int64, a channel, a string that is not valid UTF-8, in
 	// the value or as a key of the path it is written at, a time in a zone that is
-	// not whole minutes from UTC.
+	// not whole minutes from UTC, a value that holds itself.
 	ErrValue = render.ErrValue
 )
 

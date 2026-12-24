@@ -29,11 +29,18 @@ var (
 	errNil     = errors.New("nil")
 	errNotText = errors.New("a string that is not valid UTF-8")
 	errZone    = errors.New("a time in a zone that is not whole minutes from UTC")
+	errDeep    = errors.New("a value that holds itself, or nests past a thousand times")
 )
+
+// deepest is how far into a value the encoder is let: one that holds itself has no
+// end, and the encoder follows it until the stack gives out, which ends the process.
+// It is counted in what a value can hold itself through, an array, a table and a
+// pointer: what an interface holds is no deeper than the interface.
+const deepest = 1000
 
 // Value returns the value of v as a syntax tree, and as the decoder reads it back.
 func Value(value any) (*syntax.Node, any, error) {
-	if err := writable(reflect.ValueOf(value)); err != nil {
+	if err := writable(reflect.ValueOf(value), 0); err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrValue, err)
 	}
 
@@ -76,17 +83,25 @@ func Value(value any) (*syntax.Node, any, error) {
 
 // writable refuses what the encoder writes as another value with no word of it: a
 // time in a zone with seconds to its offset, which TOML has no way to write and
-// the encoder drops, moving the instant. It looks where the encoder does: through
+// the encoder drops, moving the instant. It refuses a value that has no end too,
+// before the encoder is given it. It looks where the encoder does: through
 // pointers, in the fields of a struct that it writes, the members of a map and the
 // elements of an array, and not inside what writes itself as text.
-func writable(value reflect.Value) error {
-	if !value.IsValid() {
+func writable(value reflect.Value, depth int) error {
+	switch {
+	case !value.IsValid():
 		return nil
+	case depth > deepest:
+		return errDeep
 	}
 
 	// A pointer to a time is a time, and to what writes itself as text, text.
 	if value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface {
-		return writable(value.Elem())
+		if value.Kind() == reflect.Pointer {
+			depth++
+		}
+
+		return writable(value.Elem(), depth)
 	}
 
 	if whole, err := atomic(value); whole || err != nil {
@@ -94,7 +109,7 @@ func writable(value reflect.Value) error {
 	}
 
 	for _, held := range inside(value) {
-		if err := writable(held); err != nil {
+		if err := writable(held, depth+1); err != nil {
 			return err
 		}
 	}

@@ -210,3 +210,62 @@ func TestSetWritesTheFieldsTheEncoderWrites(t *testing.T) {
 	refuses(t, "a time in a zone TOML cannot write, left out when empty", dated{At: odd})
 	refuses(t, "a time in a zone TOML cannot write, in a struct left out when empty", dated{In: within{odd}})
 }
+
+// holder is an interface of a type that is not exported, which sealing embeds,
+// and holding is one.
+type (
+	holder  interface{ holds() }
+	holding struct{ Held any }
+	sealing struct {
+		holder
+
+		N int
+	}
+)
+
+func (holding) holds() {}
+
+// TestSetRefusesAValueThatHoldsItselfThroughAnyField holds Set to refusing a value
+// that holds itself through a field the encoder writes, whichever: the encoder
+// follows each without end.
+func TestSetRefusesAValueThatHoldsItselfThroughAnyField(t *testing.T) {
+	t.Parallel()
+
+	embedded := &embedding{}
+	embedded.Held = embedded
+
+	pointed := &pointing{within: &within{}}
+	pointed.Held = pointed
+
+	keyed := &dashed{}
+	keyed.Held = keyed
+
+	sealed := &sealing{}
+	sealed.holder = holding{sealed}
+
+	for name, value := range map[string]any{
+		"a field of a struct embedded under a type that is not exported": embedded,
+		"a field of one embedded by a pointer":                           pointed,
+		"a field that the key - names":                                   keyed,
+		"an embedded interface of a type that is not exported":           sealed,
+	} {
+		refuses(t, "a value that holds itself through "+name, value)
+	}
+}
+
+// TestSetCountsWhatAValueHoldsItselfThrough holds Set to the thousand levels it
+// lets a value have: a pointer is one, and what an interface holds is no deeper
+// than the interface.
+func TestSetCountsWhatAValueHoldsItselfThrough(t *testing.T) {
+	t.Parallel()
+
+	var behind any = 1
+
+	for range 1000 {
+		inner := behind
+		behind = &inner
+	}
+
+	writes(t, "a value behind a thousand pointers, each in an interface", behind, "1")
+	refuses(t, "a value behind a thousand and one pointers", &behind)
+}
