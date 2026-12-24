@@ -43,7 +43,9 @@ type Document struct {
 }
 
 // Parse parses src, which must be TOML 1.1, its tables and arrays nested no more than
-// a hundred deep. The document keeps its own copy of src.
+// a hundred deep. The document keeps its own copy of src. The time Parse takes can
+// grow with the square of the keys of the document, as it does for one table of many
+// keys: bound the size of a document that is not trusted.
 func Parse(src []byte) (*Document, error) {
 	src = bytes.Clone(src)
 
@@ -95,7 +97,8 @@ func (d *Document) tree() *syntax.Node {
 // Decode reads src, which must be TOML 1.1, into value, a pointer. A key value has no field
 // for is an error, as is a value its field cannot hold: an integer into a string or
 // a boolean, an integer out of its field's range. An integer is accepted into a
-// float field.
+// float field. As with [Parse], the time can grow with the square of the keys of the
+// document.
 func Decode(src []byte, value any) error {
 	if err := validate(src); err != nil {
 		return err

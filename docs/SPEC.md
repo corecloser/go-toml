@@ -46,7 +46,11 @@ TOML file, as a limen lint and fix lane.
   column and what was expected. One bound is the library's own: tables and arrays
   nest at most a hundred deep, the root not counted. A document past it is invalid
   input, and an edit that would take a document past it is refused, since what
-  formatting writes grows with the square of the nesting.
+  formatting writes grows with the square of the nesting. Nothing bounds the keys of
+  a document, and the time to read one can grow with their square, in the decoder:
+  about a second for 40,000 keys in one table, about five for 80,000, and in the
+  same way for dotted keys that go round many small tables. A program that reads
+  documents it does not trust bounds their size.
 - **Editing by byte range.** A `Path` names a value by keys and indices
   (`Key("tools", "fmt").Index(0)`). Each edit says the form it writes, since the
   form is the author's choice, not something to guess:
