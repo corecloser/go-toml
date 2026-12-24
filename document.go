@@ -113,6 +113,11 @@ func (d *Document) tree() *syntax.Node {
 //
 // A date-time, a date or a time in no zone is an error into a time.Time, which is
 // an instant: [LocalDateTime], [LocalDate] and [LocalTime] hold them.
+//
+// Two keys of a table that are one key of the map the table is read into are an
+// error, as a key written twice is: 1 and 01 into a map keyed by an integer, 1 and
+// 1.0 into one keyed by a float. The second is the one refused, and nothing under
+// either is checked.
 func Decode(src []byte, value any) error {
 	read, err := validate(src)
 	if err != nil {

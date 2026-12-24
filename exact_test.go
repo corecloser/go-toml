@@ -559,6 +559,21 @@ type itemised struct {
 type entered struct {
 	Weighed  map[float64]itemised   `toml:"weighed"`
 	Pointing map[*labelled]itemised `toml:"pointing"`
+	Counted  map[int]itemised       `toml:"counted"`
+	Rounded  map[float32]itemised   `toml:"rounded"`
+	Folded   map[folded]itemised    `toml:"folded"`
+	Nested   map[int]map[int]bool   `toml:"nested"`
+	Named    map[string]itemised    `toml:"named"`
+	Each     []entered              `toml:"each"`
+}
+
+// folded is a key of a map that reads itself from a text, whatever the case of it.
+type folded struct{ text string }
+
+func (f *folded) UnmarshalText(text []byte) error {
+	f.text = strings.ToLower(string(text))
+
+	return nil
 }
 
 // TestDecodeChecksWhatNoEntryHoldsAsItsType holds the check to what a document
@@ -589,5 +604,89 @@ func TestDecodeChecksWhatNoEntryHoldsAsItsType(t *testing.T) {
 		new(entered),
 	); err != nil {
 		t.Errorf("Decode = %v, want what no field is the type of read", err)
+	}
+}
+
+// TestDecodeRefusesTwoKeysThatAreOneKeyOfTheirMap holds Decode to refusing a key of
+// a table that is, in the map the table is read into, a key the document wrote
+// before: the second of them in the document, at its place, naming the first.
+// Nothing under either is checked, their one entry holding what neither wrote.
+func TestDecodeRefusesTwoKeysThatAreOneKeyOfTheirMap(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]refused{
+		"an integer with a zero before it": {
+			"[counted.1]\n[counted.01]\n",
+			2,
+			1,
+			"counted.01",
+			"the same key as 1 in",
+		},
+		"the first written is the one kept": {
+			"[counted.01]\n[counted.1]\n",
+			2,
+			1,
+			"counted.1",
+			"the same key as 01 in",
+		},
+		"an integer with its sign": {
+			"counted.1.held = 1\ncounted.\"+1\".held = 2\n",
+			2,
+			9,
+			"counted.+1",
+			"the same key as 1 in",
+		},
+		"three of them": {
+			"[counted.001]\n[counted.1]\n[counted.01]\n", 2, 1, "counted.1", "the same key as 001 in",
+		},
+		"zero and its negative":    {"[weighed.0]\n[weighed.-0]\n", 2, 1, "weighed.-0", "the same key as 0 in"},
+		"a number and its decimal": {"[weighed.1]\n[weighed.\"1.0\"]\n", 2, 1, "weighed.1.0", `the same key as 1 in`},
+		"a number its type rounds": {
+			"[rounded.16777216]\n[rounded.16777217]\n", 2, 1, "rounded.16777217", "the same key as 16777216 in",
+		},
+		"a key its type reads as another": {"[folded.A]\n[folded.a]\n", 2, 1, "folded.a", "the same key as A in"},
+		"in a map of a map": {
+			"[nested.1]\n2 = true\n02 = true\n",
+			3,
+			1,
+			"nested.1.02",
+			"the same key as 2 in",
+		},
+		"of a map of maps": {
+			"nested.1.2 = true\nnested.01.3 = true\n",
+			2,
+			8,
+			"nested.01",
+			"the same key as 1 in",
+		},
+		"with a list under it": {
+			"[[counted.1.items]]\n[[counted.01.items]]\n", 2, 1, "counted.01", "the same key as 1 in",
+		},
+		"under a list": {
+			"[[each]]\n[[each]]\n[each.counted.1]\n[each.counted.01]\n",
+			4,
+			1,
+			"each.counted.01",
+			"the same key as 1 in",
+		},
+		"before what is under them": {
+			"[counted.1]\nitems = [{ ON = true }]\n[counted.01]\n", 3, 1, "counted.01", "the same key as 1 in",
+		},
+		"on one line": {"counted = { 1 = {}, 01 = {} }\n", 1, 21, "counted.01", "the same key as 1 in"},
+		"a key that is not a bare one": {
+			"[weighed.\"1.0\"]\n[weighed.1]\n", 2, 1, "weighed.1", `the same key as "1.0" in`,
+		},
+	}
+
+	turnsDown(t, cases, func() any { return new(entered) })
+
+	var got entered
+	if err := toml.Decode(
+		[]byte("[weighed.nan]\n[weighed.NaN]\n[named.1]\n[named.01]\n[counted.1]\n[counted.10]\n"+
+			"[pointing.a]\n[pointing.b]\n[folded.a]\n[folded.b]\n"),
+		&got,
+	); err != nil || len(got.Weighed) != 2 || len(got.Named) != 2 || len(got.Counted) != 2 ||
+		len(got.Pointing) != 2 || len(got.Folded) != 2 {
+		t.Errorf("Decode = %v, %+v; want two entries in each map", err, got)
 	}
 }

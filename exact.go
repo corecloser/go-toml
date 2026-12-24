@@ -20,7 +20,9 @@ import (
 //   - a table that is not written inline, read into a slice or an array as an
 //     element;
 //   - an array of more elements than the Go array it is read into, cut to it;
-//   - a date or a time in no zone, read into a time.Time in the zone of the machine.
+//   - a date or a time in no zone, read into a time.Time in the zone of the machine;
+//   - two keys that are one key of the map they are read into, the later read over
+//     the earlier.
 func exact(src []byte, read map[string]any, into any) error {
 	held := checker{src: src, keys: map[reflect.Type]map[string][]int{}}
 
@@ -53,11 +55,11 @@ type checker struct {
 	keys map[reflect.Type]map[string][]int
 }
 
-// refuse keeps the value being checked as the refusal to report, when no refusal
-// kept so far comes before it in the document.
-func (c *checker) refuse(msg string) {
+// place is where the document writes the value being checked. It is nowhere once
+// the syntax tree has failed on the document.
+func (c *checker) place() (line, column int, found bool) {
 	if c.failed != nil {
-		return
+		return 0, 0, false
 	}
 
 	if c.index == nil {
@@ -65,13 +67,24 @@ func (c *checker) refuse(msg string) {
 		if err != nil {
 			c.failed = internal(err)
 
-			return
+			return 0, 0, false
 		}
 
 		c.index = locate.New(root)
 	}
 
-	line, column := c.index.Find(c.path)
+	line, column = c.index.Find(c.path)
+
+	return line, column, true
+}
+
+// refuse keeps the value being checked as the refusal to report, when no refusal
+// kept so far comes before it in the document.
+func (c *checker) refuse(msg string) {
+	line, column, found := c.place()
+	if !found {
+		return
+	}
 
 	if c.first != nil && cmp.Or(
 		cmp.Compare(c.first.Line, line), cmp.Compare(c.first.Column, column), slices.Compare(c.first.Key, c.key),
@@ -132,12 +145,90 @@ func reached(into reflect.Value) reflect.Value {
 // checkTable checks each member of a table as it was decoded into a struct or a
 // map.
 func (c *checker) checkTable(table map[string]any, into reflect.Value) {
+	again := c.repeated(table, into)
+
 	for name, member := range table {
+		// Keys that are one key of the map were read into one entry, the later
+		// over the earlier: what it holds is neither's, and no check of what is
+		// under them can be right.
+		if again[name] {
+			continue
+		}
+
 		c.path, c.key = append(c.path, name), append(c.key, name)
 
 		if entry, known := c.memberOf(into, name); known {
 			c.check(member, entry)
 		}
+
+		c.path, c.key = c.path[:len(c.path)-1], c.key[:len(c.key)-1]
+	}
+}
+
+// repeated refuses the keys of a table that are, in the map the table was read into,
+// a key the document wrote before: 01 after 1, into a map keyed by an integer. It
+// returns every key that is one of several. A map keyed by a string has none, and
+// keys that make two entries are not one key: nan twice, or pointers.
+func (c *checker) repeated(table map[string]any, into reflect.Value) map[string]bool {
+	if into.Kind() != reflect.Map || into.Type().Key().Kind() == reflect.String {
+		return nil
+	}
+
+	made := make(map[any][]string, len(table))
+
+	for name := range table {
+		if entry, known := entryKey(into.Type().Key(), name); known {
+			made[entry.Interface()] = append(made[entry.Interface()], name)
+		}
+	}
+
+	var again map[string]bool
+
+	for _, names := range made {
+		if len(names) > 1 {
+			if again == nil {
+				again = map[string]bool{}
+			}
+
+			c.refuseAfterFirst(names, again)
+		}
+	}
+
+	return again
+}
+
+// refuseAfterFirst refuses each of names, keys of the table being checked that are
+// one key of a map, but the first the document writes, and marks them all.
+func (c *checker) refuseAfterFirst(names []string, again map[string]bool) {
+	type written struct {
+		name         string
+		line, column int
+	}
+
+	keys := make([]written, 0, len(names))
+
+	for _, name := range names {
+		again[name] = true
+
+		c.path = append(c.path, name)
+		line, column, found := c.place()
+		c.path = c.path[:len(c.path)-1]
+
+		if !found {
+			return
+		}
+
+		keys = append(keys, written{name: name, line: line, column: column})
+	}
+
+	slices.SortFunc(keys, func(a, b written) int {
+		return cmp.Or(cmp.Compare(a.line, b.line), cmp.Compare(a.column, b.column), cmp.Compare(a.name, b.name))
+	})
+
+	for _, key := range keys[1:] {
+		c.path, c.key = append(c.path, key.name), append(c.key, key.name)
+
+		c.refuse("the same key as " + named(keys[0].name) + " in the map it is read into")
 
 		c.path, c.key = c.path[:len(c.path)-1], c.key[:len(c.key)-1]
 	}
