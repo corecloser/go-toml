@@ -31,7 +31,8 @@ var (
 	// interface or a nil map is a key left out), an unsigned integer past int64, a
 	// channel, a string that is not valid UTF-8, in the value or as a key of the path
 	// it is written at, a time in a zone that is not whole minutes from UTC, a value
-	// that holds itself.
+	// that holds itself. It is the error too about a time, a table or text held by an
+	// embedded interface of a type that is not exported, which nothing may read.
 	ErrValue = render.ErrValue
 )
 

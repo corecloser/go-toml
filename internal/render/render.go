@@ -6,6 +6,7 @@ package render
 
 import (
 	"bytes"
+	"encoding"
 	"errors"
 	"fmt"
 	"math"
@@ -30,6 +31,7 @@ var (
 	errNotText = errors.New("a string that is not valid UTF-8")
 	errZone    = errors.New("a time in a zone that is not whole minutes from UTC")
 	errDeep    = errors.New("a value that holds itself, or nests past a thousand times")
+	errSealed  = errors.New("a time, a table or text that an embedded interface of an unexported type holds")
 )
 
 // deepest is how far into a value the encoder is let: one that holds itself has no
@@ -94,6 +96,11 @@ func writable(value reflect.Value, depth int) error {
 		return errNil
 	case depth > deepest:
 		return errDeep
+	// Asked of a pointer and of an interface too, before either is followed: the
+	// encoder asks at each step, of the type it is handed there, and a string it
+	// writes without asking can be behind a pointer or an interface it asks for.
+	case !value.CanInterface() && sealed(value):
+		return errSealed
 	}
 
 	// A pointer to a time is a time, and to what writes itself as text, text. A
@@ -115,7 +122,12 @@ func writable(value reflect.Value, depth int) error {
 		return err
 	}
 
-	for _, held := range inside(value) {
+	within, err := inside(value)
+	if err != nil {
+		return err
+	}
+
+	for _, held := range within {
 		if err := writable(held, depth+1); err != nil {
 			return err
 		}
@@ -128,8 +140,8 @@ func writable(value reflect.Value, depth int) error {
 // look at, a time or what writes itself as text, and refuses a time in a zone it
 // cannot write.
 func atomic(value reflect.Value) (bool, error) {
-	// What an embedded interface of an unexported type holds, reflection hands to
-	// nobody: a time there cannot be asked its zone.
+	// Reflection panics when asked whether what no caller may read is a time,
+	// whatever it is: a time among it does not come this far.
 	if value.CanInterface() {
 		if at, isTime := reflect.TypeAssert[time.Time](value); isTime {
 			if _, offset := at.Zone(); offset%int(time.Minute/time.Second) != 0 {
@@ -143,8 +155,20 @@ func atomic(value reflect.Value) (bool, error) {
 	return textual(value.Type()), nil
 }
 
+// sealed tells whether the encoder asks reflection for a value, and so panics on
+// one that no caller may read, held by an embedded interface of an unexported
+// type: a map, for its members when it has any, and what writes itself as text, a
+// time among it, but for a string whose own type does. A pointer to such a string
+// writes itself as text, and so does an interface that has the method.
+func sealed(value reflect.Value) bool {
+	asText := textual(value.Type()) &&
+		(value.Kind() != reflect.String || !value.Type().Implements(reflect.TypeFor[encoding.TextMarshaler]()))
+
+	return asText || value.Kind() == reflect.Map && value.Len() > 0
+}
+
 // inside is what a struct, a map or an array holds that the encoder writes.
-func inside(value reflect.Value) []reflect.Value {
+func inside(value reflect.Value) ([]reflect.Value, error) {
 	var within []reflect.Value
 
 	switch value.Kind() { //nolint:exhaustive // every other kind holds nothing.
@@ -160,7 +184,7 @@ func inside(value reflect.Value) []reflect.Value {
 		}
 	}
 
-	return within
+	return within, nil
 }
 
 // replaced reports whether the encoder wrote a string, a key among them, in place

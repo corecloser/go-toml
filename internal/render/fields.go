@@ -115,19 +115,30 @@ func spreads(described reflect.StructField, name string) (reflect.Type, bool) {
 // reached through an embedded pointer to nothing is left out, as is one that is a
 // nil interface, pointer or map, which is how a struct says a key is not there,
 // and one its tag leaves out when empty or zero.
-func held(value reflect.Value) []reflect.Value {
+func held(value reflect.Value) ([]reflect.Value, error) {
 	var written []reflect.Value
 
 	for _, described := range fieldsOf(value.Type()) {
 		within := reach(value, described.index)
-		if unset(within) || described.omitEmpty && empty(within) || described.omitZero && zero(within) {
+		if unset(within) || described.omitEmpty && empty(within) {
 			continue
+		}
+
+		if described.omitZero {
+			left, err := zero(within)
+			if err != nil {
+				return nil, err
+			}
+
+			if left {
+				continue
+			}
 		}
 
 		written = append(written, within)
 	}
 
-	return written
+	return written, nil
 }
 
 // reach follows an index from a struct to a field of it, through the pointers to
@@ -197,17 +208,16 @@ func empty(value reflect.Value) bool {
 
 // zero tells whether the encoder leaves a field out as zero: by what its type
 // answers when it has an IsZero, on the value or on a pointer to it, and by its
-// being the zero of its type when it has none.
-func zero(value reflect.Value) bool {
+// being the zero of its type when it has none. The encoder cannot ask a value
+// that an embedded interface of an unexported type holds.
+func zero(value reflect.Value) (bool, error) {
 	answers := reflect.TypeFor[zeroer]()
 
 	switch {
 	case !value.Type().Implements(answers) && !reflect.PointerTo(value.Type()).Implements(answers):
-		return value.IsZero()
+		return value.IsZero(), nil
 	case !value.CanInterface():
-		// What an embedded interface of an unexported type holds, reflection hands
-		// to nobody, and it cannot be asked.
-		return false
+		return false, errSealed
 	case !value.Type().Implements(answers):
 		// The method is on the pointer, and a field need not have an address.
 		addressed := reflect.New(value.Type())
@@ -217,7 +227,7 @@ func zero(value reflect.Value) bool {
 
 	asked, _ := reflect.TypeAssert[zeroer](value)
 
-	return asked.IsZero()
+	return asked.IsZero(), nil
 }
 
 // textual tells whether a type writes itself as text, on the value or on a
