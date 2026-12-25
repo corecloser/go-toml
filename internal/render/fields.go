@@ -2,9 +2,14 @@ package render
 
 import (
 	"encoding"
+	"fmt"
+	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+
+	"go.farcloser.world/toml/internal/keys"
 )
 
 // field is a field of a struct that go-toml's encoder writes as a key.
@@ -12,8 +17,8 @@ type field struct {
 	name string
 	// index leads to it from the struct, through the structs it is embedded in.
 	index []int
-	// omitEmpty and omitZero are the options of its tag that leave it out.
-	omitEmpty, omitZero bool
+	// omitZero is the option of its tag that leaves it out when zero.
+	omitZero bool
 }
 
 // zeroer is what the encoder asks a field left out when zero, when its type
@@ -89,13 +94,10 @@ func gather(found *[]field, structure reflect.Type, through []int, gathering map
 			name = described.Name
 		}
 
-		asked := strings.Split(options, ",")
-
 		*found = append(*found, field{
-			name:      name,
-			index:     index,
-			omitEmpty: slices.Contains(asked, "omitempty"),
-			omitZero:  slices.Contains(asked, "omitzero"),
+			name:     name,
+			index:    index,
+			omitZero: slices.Contains(strings.Split(options, ","), "omitzero"),
 		})
 	}
 }
@@ -111,28 +113,62 @@ func spreads(described reflect.StructField, name string) (reflect.Type, bool) {
 	return embedded, described.Anonymous && name == "" && embedded.Kind() == reflect.Struct
 }
 
+// agreed are the fields of a struct type that the encoder writes, when they are
+// the fields the decoder reads and under the same keys. A struct of any other type
+// is refused: written, it would not read back into itself. The two part on a key
+// of two fields embedded at different depths, on an embedded field that is no
+// struct, which the decoder reads from no key, and on a struct embedded under a
+// name whose type is not exported, which the encoder leaves out.
+func agreed(structure reflect.Type) ([]field, error) {
+	written, read := fieldsOf(structure), keys.Of(structure)
+
+	for _, described := range written {
+		index, known := read[described.name]
+
+		switch {
+		case !known:
+			return nil, parted(structure, described.name, "is written from a field that is read from no key")
+		case !slices.Equal(index, described.index):
+			return nil, parted(structure, described.name, "is written from one field and read into another")
+		}
+
+		delete(read, described.name)
+	}
+
+	if len(read) > 0 {
+		return nil, parted(
+			structure,
+			slices.Min(slices.Collect(maps.Keys(read))),
+			"is read into a field that is not written",
+		)
+	}
+
+	return written, nil
+}
+
+func parted(structure reflect.Type, key, how string) error {
+	return fmt.Errorf("%w: the key %s of %s %s", errParted, strconv.Quote(key), structure, how)
+}
+
 // held is what the fields of a struct hold that the encoder writes. A field
 // reached through an embedded pointer to nothing is left out, as is one that is a
 // nil interface, pointer or map, which is how a struct says a key is not there,
-// and one its tag leaves out when empty or zero.
+// and one its tag leaves out when zero. One its tag leaves out when empty is not:
+// what is empty holds nothing that is refused, but a struct the decoder reads
+// otherwise, which is empty by the fields the encoder looks at and may hold a
+// value in another.
 func held(value reflect.Value) ([]reflect.Value, error) {
+	fields, err := agreed(value.Type())
+	if err != nil {
+		return nil, err
+	}
+
 	var written []reflect.Value
 
-	for _, described := range fieldsOf(value.Type()) {
+	for _, described := range fields {
 		within := reach(value, described.index)
-		if unset(within) || described.omitEmpty && empty(within) {
+		if unset(within) || described.omitZero && zero(within) {
 			continue
-		}
-
-		if described.omitZero {
-			left, err := zero(within)
-			if err != nil {
-				return nil, err
-			}
-
-			if left {
-				continue
-			}
 		}
 
 		written = append(written, within)
@@ -169,55 +205,15 @@ func unset(value reflect.Value) bool {
 	}
 }
 
-// empty tells whether the encoder leaves a field out as empty. A struct that
-// writes itself as text is empty when it is the zero of its type, and any other
-// when each field it would write is.
-func empty(value reflect.Value) bool {
-	switch {
-	case value.CanInt():
-		return value.Int() == 0
-	case value.CanUint():
-		return value.Uint() == 0
-	case value.CanFloat():
-		return value.Float() == 0
-	}
-
-	switch value.Kind() { //nolint:exhaustive // nothing else is ever empty.
-	case reflect.Bool:
-		return !value.Bool()
-	case reflect.String, reflect.Map, reflect.Slice, reflect.Array:
-		return value.Len() == 0
-	case reflect.Pointer, reflect.Interface:
-		return value.IsNil()
-	case reflect.Struct:
-		if textual(value.Type()) {
-			return value.IsZero()
-		}
-
-		for _, described := range fieldsOf(value.Type()) {
-			if !empty(reach(value, described.index)) {
-				return false
-			}
-		}
-
-		return true
-	default:
-		return false
-	}
-}
-
 // zero tells whether the encoder leaves a field out as zero: by what its type
 // answers when it has an IsZero, on the value or on a pointer to it, and by its
-// being the zero of its type when it has none. The encoder cannot ask a value
-// that an embedded interface of an unexported type holds.
-func zero(value reflect.Value) (bool, error) {
+// being the zero of its type when it has none.
+func zero(value reflect.Value) bool {
 	answers := reflect.TypeFor[zeroer]()
 
 	switch {
 	case !value.Type().Implements(answers) && !reflect.PointerTo(value.Type()).Implements(answers):
-		return value.IsZero(), nil
-	case !value.CanInterface():
-		return false, errSealed
+		return value.IsZero()
 	case !value.Type().Implements(answers):
 		// The method is on the pointer, and a field need not have an address.
 		addressed := reflect.New(value.Type())
@@ -227,7 +223,7 @@ func zero(value reflect.Value) (bool, error) {
 
 	asked, _ := reflect.TypeAssert[zeroer](value)
 
-	return asked.IsZero(), nil
+	return asked.IsZero()
 }
 
 // textual tells whether a type writes itself as text, on the value or on a

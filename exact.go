@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"go.farcloser.world/toml/internal/keys"
 	"go.farcloser.world/toml/internal/locate"
 	"go.farcloser.world/toml/internal/syntax"
 )
@@ -225,7 +226,7 @@ func (c *checker) refuseAfterFirst(names []string, again map[string]bool) {
 		line, column int
 	}
 
-	keys := make([]written, 0, len(names))
+	places := make([]written, 0, len(names))
 
 	for _, name := range names {
 		again[name] = true
@@ -238,17 +239,17 @@ func (c *checker) refuseAfterFirst(names []string, again map[string]bool) {
 			return
 		}
 
-		keys = append(keys, written{name: name, line: line, column: column})
+		places = append(places, written{name: name, line: line, column: column})
 	}
 
-	slices.SortFunc(keys, func(a, b written) int {
+	slices.SortFunc(places, func(a, b written) int {
 		return cmp.Or(cmp.Compare(a.line, b.line), cmp.Compare(a.column, b.column), cmp.Compare(a.name, b.name))
 	})
 
-	for _, key := range keys[1:] {
+	for _, key := range places[1:] {
 		c.path, c.key = append(c.path, key.name), append(c.key, key.name)
 
-		c.refuse("the same key as " + named(keys[0].name) + " in the map it is read into")
+		c.refuse("the same key as " + named(places[0].name) + " in the map it is read into")
 
 		c.path, c.key = c.path[:len(c.path)-1], c.key[:len(c.key)-1]
 	}
@@ -292,7 +293,7 @@ func (c *checker) memberOf(table reflect.Value, name string) (reflect.Value, boo
 	case reflect.Struct:
 		fields, met := c.keys[table.Type()]
 		if !met {
-			fields = keysOf(table.Type())
+			fields = keys.Of(table.Type())
 			c.keys[table.Type()] = fields
 		}
 
@@ -346,62 +347,6 @@ func spelled(fields map[string][]int, key string) string {
 	slices.Sort(names)
 
 	return strings.Join(names, " or ")
-}
-
-// keysOf are the keys of a struct type's fields as the decoder underneath knows
-// them, each with the index of its field: the name its toml tag gives it, or else
-// its own. The fields of a struct embedded under no name of its own are the
-// struct's, after its own and each embedded struct's wholly before the next's: of two
-// fields of one key the struct's own is the one read, and of two embedded, the one
-// under the first embedded, however deep.
-func keysOf(structure reflect.Type) map[string][]int {
-	keys := map[string][]int{}
-
-	gather(keys, structure, nil, map[reflect.Type]bool{})
-
-	return keys
-}
-
-func gather(keys map[string][]int, structure reflect.Type, through []int, gathering map[reflect.Type]bool) {
-	if gathering[structure] {
-		return
-	}
-
-	gathering[structure] = true
-	defer delete(gathering, structure)
-
-	var spread []reflect.StructField
-
-	for described := range structure.Fields() {
-		tag := described.Tag.Get("toml")
-		name, _, _ := strings.Cut(tag, ",")
-
-		switch {
-		case tag == "-":
-		case described.Anonymous && pointed(described.Type).Kind() != reflect.Struct:
-		case described.Anonymous && name == "":
-			spread = append(spread, described)
-		case !described.Anonymous && !described.IsExported():
-		default:
-			name = cmp.Or(name, described.Name)
-			if _, taken := keys[name]; !taken {
-				keys[name] = slices.Concat(through, described.Index)
-			}
-		}
-	}
-
-	for _, embedded := range spread {
-		gather(keys, pointed(embedded.Type), slices.Concat(through, embedded.Index), gathering)
-	}
-}
-
-// pointed is the type a pointer type points to, and any other type itself.
-func pointed(described reflect.Type) reflect.Type {
-	if described.Kind() == reflect.Pointer {
-		return described.Elem()
-	}
-
-	return described
 }
 
 // entryKey is the key of a table as the key of a map, made as the decoder underneath

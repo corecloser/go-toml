@@ -32,9 +32,9 @@ var (
 	// channel, a string that is not valid UTF-8, in the value or as a key of the path
 	// it is written at, a time in a zone that is not whole minutes from UTC, a value
 	// that holds itself, a value that would leave the document with tables and arrays
-	// nested more than a hundred deep. It is the error too about a time, a table or
-	// text held by an embedded interface of a type that is not exported, which nothing
-	// may read.
+	// nested more than a hundred deep. It is the error too about a struct of a type
+	// that Decode would not read back from the keys an edit writes, as the package
+	// comment says.
 	ErrValue = render.ErrValue
 )
 
