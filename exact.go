@@ -351,8 +351,9 @@ func spelled(fields map[string][]int, key string) string {
 // keysOf are the keys of a struct type's fields as the decoder underneath knows
 // them, each with the index of its field: the name its toml tag gives it, or else
 // its own. The fields of a struct embedded under no name of its own are the
-// struct's, after its own, so that of two fields of one key the less deeply embedded
-// is the one read, and of two as deep the first.
+// struct's, after its own and each embedded struct's wholly before the next's: of two
+// fields of one key the struct's own is the one read, and of two embedded, the one
+// under the first embedded, however deep.
 func keysOf(structure reflect.Type) map[string][]int {
 	keys := map[string][]int{}
 
