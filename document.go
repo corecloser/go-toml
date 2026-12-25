@@ -100,6 +100,10 @@ func (d *Document) tree() *syntax.Node {
 // float field. As with [Parse], the time can grow with the square of the keys of the
 // document.
 //
+// A key with no field is reported at the key itself, named up to it and no further,
+// the first of the document, with how many others there are: a table no field takes
+// is one key, whatever the document writes into it.
+//
 // A field's key is the name its toml tag gives it, or else its Go name, and a key is
 // a field's only when it is that, case included: NAME has no field whose key is
 // name.
@@ -124,10 +128,9 @@ func Decode(src []byte, value any) error {
 		return err
 	}
 
-	decoder := gotoml.NewDecoder(bytes.NewReader(src))
-	decoder.DisallowUnknownFields()
-
-	if err := decoder.Decode(value); err != nil {
+	// The decoder is not asked to refuse a key no field takes: it builds each such
+	// refusal from the whole document, and the check finds them in one walk.
+	if err := gotoml.Unmarshal(src, value); err != nil {
 		return wrap(src, err, ErrDecode)
 	}
 
@@ -186,19 +189,6 @@ func nests(value any, room int) bool {
 
 // wrap turns a go-toml error about src into an [Error] wrapping sentinel.
 func wrap(src []byte, err, sentinel error) error {
-	if strict, ok := errors.AsType[*gotoml.StrictMissingError](err); ok && len(strict.Errors) > 0 {
-		first := strict.Errors[0]
-		line, column := first.Position()
-		column = position.Column(src, line, column)
-		msg := "unknown key"
-
-		if more := len(strict.Errors) - 1; more > 0 {
-			msg = "unknown key, and " + plural(more, "other")
-		}
-
-		return &Error{Err: ErrDecode, Line: line, Column: column, Key: first.Key(), Msg: msg}
-	}
-
 	if decode, ok := errors.AsType[*gotoml.DecodeError](err); ok {
 		line, byteColumn := decode.Position()
 

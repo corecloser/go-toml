@@ -13,8 +13,9 @@ import (
 	"go.farcloser.world/toml/internal/syntax"
 )
 
-// exact holds a document decoded into a value to what the decoder underneath is
-// loose about, and refuses each, the first in the document reported:
+// exact holds a document decoded into a value to what the decoder underneath was not
+// asked for or is loose about, and refuses each, the first in the document reported:
+//   - a key no field takes;
 //   - a key matched to a field whatever the case of either, so that two keys of a
 //     document fill one field;
 //   - a table that is not written inline, read into a slice or an array as an
@@ -32,6 +33,10 @@ func exact(src []byte, read map[string]any, into any) error {
 	case held.failed != nil:
 		return held.failed
 	case held.first != nil:
+		if others := held.unknowns - 1; held.unknown && others > 0 {
+			held.first.Msg += ", and " + plural(others, "other")
+		}
+
 		return held.first
 	default:
 		return nil
@@ -48,11 +53,24 @@ type checker struct {
 	// failed is the syntax tree failing on the document, which ends the walk.
 	failed error
 	first  *Error
+	// unknown is whether first is a key that is no field's, and unknowns how many
+	// such keys the document holds.
+	unknown  bool
+	unknowns int
 	// path leads to the value being checked, an array's element by its index; key
 	// is path without the indices, which is how the decoder's own errors name a key.
 	path, key []string
 	// keys are the keys of the fields of each struct type met.
 	keys map[reflect.Type]map[string][]int
+}
+
+// unknownKey refuses the key being checked, which is no field's, and counts it.
+func (c *checker) unknownKey(msg string) {
+	c.unknowns++
+
+	if c.refuse(msg) {
+		c.unknown = true
+	}
 }
 
 // place is where the document writes the value being checked. It is nowhere once
@@ -79,20 +97,22 @@ func (c *checker) place() (line, column int, found bool) {
 }
 
 // refuse keeps the value being checked as the refusal to report, when no refusal
-// kept so far comes before it in the document.
-func (c *checker) refuse(msg string) {
+// kept so far comes before it in the document, and tells whether it kept it.
+func (c *checker) refuse(msg string) bool {
 	line, column, found := c.place()
 	if !found {
-		return
+		return false
 	}
 
 	if c.first != nil && cmp.Or(
 		cmp.Compare(c.first.Line, line), cmp.Compare(c.first.Column, column), slices.Compare(c.first.Key, c.key),
 	) <= 0 {
-		return
+		return false
 	}
 
-	c.first = &Error{Err: ErrDecode, Line: line, Column: column, Key: slices.Clone(c.key), Msg: msg}
+	c.first, c.unknown = &Error{Err: ErrDecode, Line: line, Column: column, Key: slices.Clone(c.key), Msg: msg}, false
+
+	return true
 }
 
 // check finds what is refused in read, a part of a document decoded into an untyped
@@ -278,7 +298,12 @@ func (c *checker) memberOf(table reflect.Value, name string) (reflect.Value, boo
 
 		field, known := fields[name]
 		if !known {
-			c.refuse("unknown key: the field's key is " + spelled(fields, name))
+			msg := "unknown key"
+			if meant := spelled(fields, name); meant != "" {
+				msg += ": the field's key is " + meant
+			}
+
+			c.unknownKey(msg)
 
 			return reflect.Value{}, false
 		}
