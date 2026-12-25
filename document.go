@@ -49,7 +49,7 @@ type Document struct {
 func Parse(src []byte) (*Document, error) {
 	src = bytes.Clone(src)
 
-	if err := validate(src); err != nil {
+	if _, err := validate(src); err != nil {
 		return nil, err
 	}
 
@@ -99,8 +99,28 @@ func (d *Document) tree() *syntax.Node {
 // a boolean, an integer out of its field's range. An integer is accepted into a
 // float field. As with [Parse], the time can grow with the square of the keys of the
 // document.
+//
+// A field's key is the name its toml tag gives it, or else its Go name, and a key is
+// a field's only when it is that, case included: NAME has no field whose key is
+// name.
+//
+// A slice or an array holds an array, and the tables of an array of tables. A table
+// that is not one of those is an error into it: [items] into a slice, where
+// [[items]] is meant.
+//
+// An array of more elements than the Go array it is read into is an error: none is
+// dropped.
+//
+// A date-time, a date or a time in no zone is an error into a time.Time, which is
+// an instant: [LocalDateTime], [LocalDate] and [LocalTime] hold them.
+//
+// Two keys of a table that are one key of the map the table is read into are an
+// error, as a key written twice is: 1 and 01 into a map keyed by an integer, 1 and
+// 1.0 into one keyed by a float. The second is the one refused, and nothing under
+// either is checked.
 func Decode(src []byte, value any) error {
-	if err := validate(src); err != nil {
+	read, err := validate(src)
+	if err != nil {
 		return err
 	}
 
@@ -111,21 +131,23 @@ func Decode(src []byte, value any) error {
 		return wrap(src, err, ErrDecode)
 	}
 
-	return nil
+	return exact(src, read, value)
 }
 
-func validate(src []byte) error {
+// validate returns src decoded into an untyped value, when it is TOML this package
+// reads.
+func validate(src []byte) (map[string]any, error) {
 	var read map[string]any
 
 	if err := gotoml.Unmarshal(src, &read); err != nil {
-		return wrap(src, err, ErrInvalid)
+		return nil, wrap(src, err, ErrInvalid)
 	}
 
 	if tooDeep(read) {
-		return &Error{Err: ErrInvalid, Msg: errDeep}
+		return nil, &Error{Err: ErrInvalid, Msg: errDeep}
 	}
 
-	return nil
+	return read, nil
 }
 
 // deepest is how many tables and arrays a document may nest, its root not counted.
