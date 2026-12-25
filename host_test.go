@@ -86,6 +86,46 @@ func TestLoadSchemaRefusesAPathOnAnotherHost(t *testing.T) {
 	}
 }
 
+// TestLoadSchemaReadsAPathWithEitherSeparator holds LoadSchema to reading a
+// schema named by its absolute path with slashes, which is how a path is
+// written on every system and how one may be on Windows, where a slash after
+// the drive letter read as a URL of the scheme that letter is.
+func TestLoadSchemaReadsAPathWithEitherSeparator(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for name, content := range map[string]string{
+		"schema.json": `{"$ref": "other.json"}`,
+		"other.json":  `{"type": "object", "required": ["name"]}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	doc, err := toml.Parse([]byte("other = 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"schema.json", "other.json"} {
+		for _, path := range []string{filepath.Join(dir, name), filepath.ToSlash(filepath.Join(dir, name))} {
+			schema, err := toml.LoadSchema(path)
+			if err != nil {
+				t.Errorf("LoadSchema(%s) = %v, want the schema", path, err)
+
+				continue
+			}
+
+			// The file wanted was read, by itself or as the one referred to.
+			if err := doc.Validate(schema); !errors.Is(err, toml.ErrViolation) {
+				t.Errorf("under LoadSchema(%s), Validate = %v, want a violation: no name", path, err)
+			}
+		}
+	}
+}
+
 // TestLoadSchemaReadsARelativePath holds LoadSchema to reading a schema named
 // relative to the working directory, and the file it refers to beside it, on
 // every system: where only a path on a drive letter is read, a relative one names
