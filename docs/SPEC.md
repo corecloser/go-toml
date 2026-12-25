@@ -81,9 +81,12 @@ TOML file, as a limen lint and fix lane.
     keys or the headers under it wrote, and an array of tables, go with the last of
     what they held.
 
-  Go values are written as go-toml's encoder writes them (a struct's fields in their
-  order, a map's keys sorted), spelled canonically: basic strings, floats in their
-  shortest form, keys bare where TOML allows. Every byte outside the edited range is
+  Go values are written with the keys and the values go-toml's encoder writes (a
+  struct's fields in their order, a map's keys sorted), and not as it lays them out:
+  of a tag's options `omitempty` and `omitzero` alone are read, so a field tagged
+  `commented`, `multiline` or `inline` is a key and a value like any other. They are
+  spelled canonically: basic strings, floats in their shortest form, keys bare where
+  TOML allows. Every byte outside the edited range is
   unchanged. A new node is written in the canonical layout (below). With
   `WithSchema`, a new key-value or section goes where the schema's order puts it
   among its siblings, and a new table's keys follow the order.

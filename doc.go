@@ -10,6 +10,16 @@
 // fit the value) or, for a bug in this package rather than a fault of the input,
 // [ErrInternal], and carries the line and column it concerns.
 //
+// A struct is a table, to [Decode] and to the edits that write a value. A field's
+// key is the name its toml tag gives it, or else its Go name. A field tagged "-" has
+// no key, nor has one that is not exported. A struct embedded under no name of its
+// own gives its fields in its place; of two fields of one key the struct's own is
+// the field, before one it embeds, and of two embedded as deep, the first. An edit
+// leaves out a field that is a nil pointer, interface or map, and one its tag marks
+// omitempty or omitzero that is empty or zero. It reads no other option of a tag:
+// what go-toml's encoder writes as a comment (commented), over several lines
+// (multiline) or inline is a key and a value like any other.
+//
 // [LoadSchema] reads a JSON Schema from a local file. [Document.Validate] checks a
 // document against it and returns [Violations], each wrapping [ErrViolation] with
 // the line, column and key of the value; [WithSchema] has [Document.Format] order
