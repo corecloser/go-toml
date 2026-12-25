@@ -20,6 +20,12 @@
 // what go-toml's encoder writes as a comment (commented), over several lines
 // (multiline) or inline is a key and a value like any other.
 //
+// An edit refuses, with [ErrValue], a struct of a type that Decode would not read
+// back from the keys the edit writes, whatever the value holds: one with a key of
+// two embedded structs, the deeper of the two fields under the first embedded; one
+// that embeds what is no struct, when it is an interface or its type is exported;
+// one that embeds, under a name of its own, a struct of a type that is not exported.
+//
 // [LoadSchema] reads a JSON Schema from a local file. [Document.Validate] checks a
 // document against it and returns [Violations], each wrapping [ErrViolation] with
 // the line, column and key of the value; [WithSchema] has [Document.Format] order
