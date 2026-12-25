@@ -44,6 +44,12 @@ func Load(path string) (*Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(files)
 
+	// The library reads a Windows path as a file only where a backslash
+	// follows its drive letter: C:/dir is to it a URL of scheme c.
+	if runtime.GOOS == "windows" && len(filepath.VolumeName(path)) == len("C:") {
+		path = filepath.FromSlash(path)
+	}
+
 	root, err := compiler.Compile(path)
 
 	switch {

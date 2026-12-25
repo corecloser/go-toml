@@ -34,10 +34,10 @@ func (s *Schema) none() bool {
 // to it. A schema is a local file: a reference to anything else is an error, never a
 // download, and so is a file URL that names a host.
 //
-// On Windows a schema is read only from a path on a drive letter (C:\...). A share
-// (\\host\share) is refused, the working directory's included: a relative path is
-// made absolute first, and under a share it is on that share. The \\?\ and \\.\
-// forms are refused as well, a local file's included.
+// On Windows a schema is read only from a path on a drive letter (C:\... or
+// C:/...). A share (\\host\share) is refused, the working directory's included: a
+// relative path is made absolute first, and under a share it is on that share. The
+// \\?\ and \\.\ forms are refused as well, a local file's included.
 //
 // A file that is not a JSON Schema, or an annotation this package cannot apply, is
 // an error wrapping [ErrSchema]; a file that cannot be read, the error reading it.
