@@ -310,7 +310,7 @@ func replace(path string, data []byte) error {
 		}
 	}
 
-	info, err := xos.Stat(path)
+	info, err := os.Stat(path)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errIO, err)
 	}
