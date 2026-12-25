@@ -10,6 +10,6 @@ require (
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
-	go.farcloser.world/xos v1.0.0-rc.2 // indirect
+	go.farcloser.world/xos v1.0.0-rc.3 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
