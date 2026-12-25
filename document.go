@@ -122,11 +122,65 @@ func (d *Document) tree() *syntax.Node {
 // error, as a key written twice is: 1 and 01 into a map keyed by an integer, 1 and
 // 1.0 into one keyed by a float. The second is the one refused, and nothing under
 // either is checked.
+//
+// A struct of a type that is not exported, embedded by a pointer, is read only
+// through a pointer that is set: a key of it is an error into a nil one, which
+// nothing can set. Embedded under a name of its own, it is read only from a table
+// of its own, [name]: written any other way, its key is an error whatever the
+// pointer.
+//
+// A type that is not exported, embedded under a name, is handed neither a text nor
+// a time to read: one with an UnmarshalText, and one that is a time, is read from
+// a table as any struct is, and its key is an error written any other way.
+//
+// Those errors are what reflection refuses the decoder, in reflection's words. A
+// value that panics with those very words as it reads a text is not told from
+// reflection, and its panic is such an error too; any other panic of a value's is
+// Decode's.
 func Decode(src []byte, value any) error {
 	read, err := validate(src)
 	if err != nil {
 		return err
 	}
+
+	if err := fill(src, value); err != nil {
+		return err
+	}
+
+	return exact(src, read, value)
+}
+
+// unexported is how what reflection panics with ends, when it is asked for what a
+// field that is not exported does not give: to set it, and what it holds.
+func unexported() [2]string {
+	return [...]string{
+		"using value obtained using unexported field",
+		"cannot return value obtained from unexported field or method",
+	}
+}
+
+// fill has the decoder underneath read src into value, and makes an [Error] of what
+// it refuses. That decoder panics where reflection refuses it a field: that panic
+// is an error here, in reflection's words, and any other goes on as it is, the
+// decoder's own or the value's.
+func fill(src []byte, value any) (err error) {
+	defer func() {
+		stopped := recover()
+		if stopped == nil {
+			return
+		}
+
+		text, said := stopped.(string)
+		for _, ending := range unexported() {
+			if said && strings.HasSuffix(text, ending) {
+				err = &Error{Err: ErrDecode, Msg: text}
+
+				return
+			}
+		}
+
+		panic(stopped)
+	}()
 
 	// The decoder is not asked to refuse a key no field takes: it builds each such
 	// refusal from the whole document, and the check finds them in one walk.
@@ -134,7 +188,7 @@ func Decode(src []byte, value any) error {
 		return wrap(src, err, ErrDecode)
 	}
 
-	return exact(src, read, value)
+	return nil
 }
 
 // validate returns src decoded into an untyped value, when it is TOML this package
