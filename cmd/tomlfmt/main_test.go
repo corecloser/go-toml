@@ -249,6 +249,121 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// TestFlagAfterAFile holds a flag to counting wherever it stands: a --check read as
+// a file's name would let the files before it be rewritten.
+func TestFlagAfterAFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeBeside(t, dir, "schema.json", orderSchema)
+
+	first := writeBeside(t, dir, "first.toml", unformatted)
+	second := writeBeside(t, dir, "second.toml", unformatted)
+
+	for _, test := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{first, "--check"}, exitDifferent},
+		{[]string{first, "--check", second}, exitDifferent},
+		{[]string{first, second, "-check"}, exitDifferent},
+		{[]string{first, "--check", "--", second}, exitDifferent},
+		{[]string{first, "--nonsense"}, exitInvalid},
+		{[]string{first, "--schema"}, exitInvalid},
+		// The "--" here is the schema's name to flag, and the end of the flags to a reader.
+		{[]string{"--schema", "--", first, "--check"}, exitInvalid},
+	} {
+		if got := tomlfmt(t, "", test.args...); got.code != test.code {
+			t.Errorf("tomlfmt %v = %+v, want exit %d", test.args, got, test.code)
+		}
+
+		for _, path := range []string{first, second} {
+			if content := readFile(t, path); content != unformatted {
+				t.Fatalf("tomlfmt %v changed %s to %q", test.args, path, content)
+			}
+		}
+	}
+
+	ordered := writeBeside(t, dir, "ordered.toml", "b = 1\na = 2\n")
+
+	if got := tomlfmt(t, "", ordered, "--schema", filepath.Join(dir, "schema.json")); got.code != exitDone {
+		t.Fatalf("tomlfmt with --schema after the file = %+v, want exit 0", got)
+	}
+
+	if content, want := readFile(t, ordered), "a = 2\nb = 1\n"; content != want {
+		t.Fatalf("--schema after the file did not order it: it holds %q, want %q", content, want)
+	}
+}
+
+// TestFileNamedLikeAFlag holds "--" to ending the flags, before the first file or
+// after one.
+func TestFileNamedLikeAFlag(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"--", "--check", "--"},
+		{"other.toml", "--", "--check", "--"},
+	} {
+		dir := t.TempDir()
+		written := []string{
+			writeBeside(t, dir, "--check", unformatted),
+			writeBeside(t, dir, "--", unformatted),
+		}
+		writeBeside(t, dir, "other.toml", unformatted)
+
+		if got := tomlfmtIn(t, dir, "", args...); got.code != exitDone || got.stdout != "" || got.stderr != "" {
+			t.Fatalf("tomlfmt %v = %+v, want exit 0 and no output", args, got)
+		}
+
+		for _, path := range written {
+			if content := readFile(t, path); content != canonical {
+				t.Fatalf("after tomlfmt %v, %s holds %q, want %q", args, path, content, canonical)
+			}
+		}
+	}
+}
+
+// TestCheckStandardInput holds --check on standard input to its diff and its exit
+// status: the formatted document is not written out, and no file is made.
+func TestCheckStandardInput(t *testing.T) {
+	t.Parallel()
+
+	const patch = `--- <stdin>
++++ <stdin> (formatted)
+@@ -1 +1 @@
+-a=1
++a = 1
+`
+
+	for _, test := range []struct {
+		name, stdin string
+		want        result
+	}{
+		{"unformatted", "a=1\n", result{code: exitDifferent, stdout: patch}},
+		{"formatted", canonical, result{code: exitDone}},
+		{"empty", "", result{code: exitDone}},
+		{"invalid", "a =\n", result{code: exitInvalid}},
+	} {
+		dir := t.TempDir()
+
+		got := tomlfmtIn(t, dir, test.stdin, "--check")
+		if got.code != test.want.code || got.stdout != test.want.stdout {
+			t.Errorf("tomlfmt --check on %s standard input = %+v, want %+v", test.name, got, test.want)
+		}
+
+		if invalid := strings.Contains(
+			got.stderr,
+			"<stdin>: invalid TOML: line 1",
+		); invalid != (got.code == exitInvalid) {
+			t.Errorf("tomlfmt --check on %s standard input wrote the error %q", test.name, got.stderr)
+		}
+
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Errorf("tomlfmt --check on %s standard input left %v (%v), want nothing", test.name, entries, err)
+		}
+	}
+}
+
 func TestInvalidInput(t *testing.T) {
 	t.Parallel()
 
@@ -273,8 +388,28 @@ func TestMissingFile(t *testing.T) {
 func TestUsage(t *testing.T) {
 	t.Parallel()
 
-	if got := tomlfmt(t, "", "--nonsense"); got.code != exitInvalid || !strings.Contains(got.stderr, "usage: tomlfmt") {
-		t.Fatalf("tomlfmt --nonsense = %+v, want exit 2 and the usage", got)
+	got := tomlfmt(t, "", "--nonsense")
+	if got.code != exitInvalid || got.stdout != "" ||
+		!strings.Contains(got.stderr, "-nonsense\nusage: tomlfmt") || !strings.Contains(got.stderr, "-check") {
+		t.Fatalf("tomlfmt --nonsense = %+v, want exit 2, the flag and the usage on standard error alone", got)
+	}
+}
+
+func TestHelp(t *testing.T) {
+	t.Parallel()
+
+	path := writeFile(t, unformatted, 0o644)
+
+	for _, args := range [][]string{{"--help"}, {"-help"}, {"-h"}, {path, "--help"}} {
+		got := tomlfmt(t, "", args...)
+		if got.code != exitDone || got.stderr != "" ||
+			!strings.HasPrefix(got.stdout, "usage: tomlfmt") || !strings.Contains(got.stdout, "-check") {
+			t.Errorf("tomlfmt %v = %+v, want exit 0 and the usage on standard output alone", args, got)
+		}
+	}
+
+	if content := readFile(t, path); content != unformatted {
+		t.Fatalf("--help changed the file to %q", content)
 	}
 }
 
@@ -419,6 +554,63 @@ func TestSchemaNeverFetched(t *testing.T) {
 
 	if got := tomlfmt(t, "", path); got.code != exitInvalid || !strings.Contains(got.stderr, "never fetches") {
 		t.Fatalf("tomlfmt on a directive naming a URL = %+v, want exit 2 saying it never fetches", got)
+	}
+}
+
+// TestSchemaDirectiveFaults holds the error for a schema that does not load to naming
+// each file whose directive names it, and the schema as the directive writes it.
+func TestSchemaDirectiveFaults(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		location, content string
+		code              int
+	}{
+		{"schemas/absent.json", "", exitIO},
+		{"schemas/text.json", "not JSON", exitInvalid},
+		{"schemas/broken.json", `{"type": 1}`, exitInvalid},
+	} {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "schemas"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if test.content != "" {
+			writeBeside(t, dir, test.location, test.content)
+		}
+
+		source := "#:schema " + test.location + "\na=1\n"
+		fine := writeBeside(t, dir, "fine.toml", unformatted)
+		one := writeBeside(t, dir, "one.toml", source)
+		two := writeBeside(t, dir, "two.toml", source)
+
+		got := tomlfmt(t, "", one, fine, two)
+		if got.code != test.code || strings.Contains(got.stderr, fine) {
+			t.Errorf("tomlfmt on two files naming %s = %+v, want exit %d", test.location, got, test.code)
+		}
+
+		for _, path := range []string{one, two} {
+			if want := "tomlfmt: " + path + ": the #:schema directive names " + test.location + ": "; !strings.Contains(
+				got.stderr,
+				want,
+			) {
+				t.Errorf("tomlfmt on a directive naming %s wrote %q, want %q in it", test.location, got.stderr, want)
+			}
+
+			if content := readFile(t, path); content != source {
+				t.Errorf("a file whose schema does not load was changed to %q", content)
+			}
+		}
+
+		if content := readFile(t, fine); content != canonical {
+			t.Errorf("the fine file holds %q: a failure on another file must not stop it", content)
+		}
+	}
+
+	got := tomlfmt(t, "#:schema absent.json\na=1\n")
+	if got.code != exitIO || got.stdout != "" ||
+		!strings.Contains(got.stderr, "tomlfmt: <stdin>: the #:schema directive names absent.json: ") {
+		t.Errorf("tomlfmt on standard input naming a missing schema = %+v, want exit 3 naming both", got)
 	}
 }
 
