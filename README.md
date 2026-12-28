@@ -30,6 +30,9 @@ tomlfmt --check *.toml                      # print the diff of what is not form
 tomlfmt --schema config.schema.json a.toml  # validate (exit 4), and order keys by the schema
 ```
 
+A flag counts wherever it stands, before a file or after one; `--` ends the flags, for
+a file named like one.
+
 ```go
 doc.Set(toml.Key("tools", "fmt", "version"), "v1.5.0")                    // only the value's bytes change
 doc.SetTable(toml.Key("tools", "jq"), tool, toml.WithOrder(loaded.Order)) // a section, where the schema orders it

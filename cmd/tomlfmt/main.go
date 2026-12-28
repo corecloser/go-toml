@@ -1,12 +1,15 @@
 // Command tomlfmt formats TOML 1.1 files in the canonical layout.
 //
-//	tomlfmt [--check] [--schema <file>] [<file>…]
+//	tomlfmt [--check] [--schema <file>] [--] [<file>…]
 //	tomlfmt --version
 //
 // With files, each is formatted in place, atomically, a symbolic link staying one
 // and the file it names being the one written; with none, standard input is
 // formatted to standard output. --check writes nothing: it prints the unified diff of
 // each file whose formatted form differs, and exits 1 if any does.
+//
+// A flag counts wherever it stands, after a file as before one, and is read before
+// any file is. "--" ends the flags: what follows it is a file, whatever its name.
 //
 // A JSON Schema, given by --schema or named by a "#:schema <path>" directive on a
 // file's first line that is not blank (relative to the file; --schema wins), validates the file and
@@ -46,7 +49,13 @@ const (
 	exitViolation
 )
 
-var errIO = errors.New("I/O")
+// endOfFlags is the argument after which every other is a file.
+const endOfFlags = "--"
+
+var (
+	errIO         = errors.New("I/O")
+	errSchemaName = errors.New("a schema named -- is written ./--")
+)
 
 // version is set by the release build.
 var version = "dev"
@@ -59,7 +68,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("tomlfmt", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "usage: tomlfmt [--check] [--schema <file>] [<file>…] | --version")
+		fmt.Fprintln(stderr, "usage: tomlfmt [--check] [--schema <file>] [--] [<file>…] | --version")
+		fmt.Fprintln(stderr, "flags may follow files; after -- everything is a file")
 		flags.PrintDefaults()
 	}
 
@@ -68,14 +78,28 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		false,
 		"write nothing; print the diff of each file that is not formatted, and exit 1 if any",
 	)
-	schemaPath := flags.String(
+
+	var schemaPath string
+
+	flags.Func(
 		"schema",
-		"",
-		"validate each file against this JSON Schema, and order keys by it, whatever schema the file names",
+		"validate each file against the JSON Schema in `file`, and order keys by it, whatever schema the file names",
+		func(value string) error {
+			// parse takes a "--" that flag consumed for the end of the flags.
+			if value == endOfFlags {
+				return errSchemaName
+			}
+
+			schemaPath = value
+
+			return nil
+		},
 	)
+
 	printVersion := flags.Bool("version", false, "print the version and exit")
 
-	if err := flags.Parse(args); err != nil {
+	paths, err := parse(flags, args)
+	if err != nil {
 		return exitInvalid
 	}
 
@@ -87,24 +111,49 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	job := &formatter{stdout: stdout, stderr: stderr, check: *check, schemas: map[string]*schema.Schema{}}
 
-	if *schemaPath != "" {
+	if schemaPath != "" {
 		var code int
-		if job.given, code = job.load(*schemaPath); code != exitDone {
+		if job.given, code = job.load(schemaPath); code != exitDone {
 			return code
 		}
 	}
 
-	if flags.NArg() == 0 {
+	if len(paths) == 0 {
 		return job.stream(stdin)
 	}
 
 	code := exitDone
 
-	for _, path := range flags.Args() {
+	for _, path := range paths {
 		code = worst(code, job.file(path))
 	}
 
 	return code
+}
+
+// parse reads the flags of args wherever they stand, up to a "--", and returns the
+// other arguments. flag stops at the first argument that is no flag, so it is
+// started again after each one.
+func parse(flags *flag.FlagSet, args []string) ([]string, error) {
+	var operands []string
+
+	for {
+		if err := flags.Parse(args); err != nil {
+			return nil, fmt.Errorf("read the flags: %w", err)
+		}
+
+		rest := flags.Args()
+		if len(rest) == 0 {
+			return operands, nil
+		}
+
+		if read := len(args) - len(rest); read > 0 && args[read-1] == endOfFlags {
+			return append(operands, rest...), nil
+		}
+
+		operands = append(operands, rest[0])
+		args = rest[1:]
+	}
 }
 
 // formatter formats one file after another, loading each schema once.

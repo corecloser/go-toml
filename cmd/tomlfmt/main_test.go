@@ -249,6 +249,80 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// TestFlagAfterAFile holds a flag to counting wherever it stands: a --check read as
+// a file's name would let the files before it be rewritten.
+func TestFlagAfterAFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeBeside(t, dir, "schema.json", orderSchema)
+
+	first := writeBeside(t, dir, "first.toml", unformatted)
+	second := writeBeside(t, dir, "second.toml", unformatted)
+
+	for _, test := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{first, "--check"}, exitDifferent},
+		{[]string{first, "--check", second}, exitDifferent},
+		{[]string{first, second, "-check"}, exitDifferent},
+		{[]string{first, "--check", "--", second}, exitDifferent},
+		{[]string{first, "--nonsense"}, exitInvalid},
+		{[]string{first, "--schema"}, exitInvalid},
+		// The "--" here is the schema's name to flag, and the end of the flags to a reader.
+		{[]string{"--schema", "--", first, "--check"}, exitInvalid},
+	} {
+		if got := tomlfmt(t, "", test.args...); got.code != test.code {
+			t.Errorf("tomlfmt %v = %+v, want exit %d", test.args, got, test.code)
+		}
+
+		for _, path := range []string{first, second} {
+			if content := readFile(t, path); content != unformatted {
+				t.Fatalf("tomlfmt %v changed %s to %q", test.args, path, content)
+			}
+		}
+	}
+
+	ordered := writeBeside(t, dir, "ordered.toml", "b = 1\na = 2\n")
+
+	if got := tomlfmt(t, "", ordered, "--schema", filepath.Join(dir, "schema.json")); got.code != exitDone {
+		t.Fatalf("tomlfmt with --schema after the file = %+v, want exit 0", got)
+	}
+
+	if content, want := readFile(t, ordered), "a = 2\nb = 1\n"; content != want {
+		t.Fatalf("--schema after the file did not order it: it holds %q, want %q", content, want)
+	}
+}
+
+// TestFileNamedLikeAFlag holds "--" to ending the flags, before the first file or
+// after one.
+func TestFileNamedLikeAFlag(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"--", "--check", "--"},
+		{"other.toml", "--", "--check", "--"},
+	} {
+		dir := t.TempDir()
+		written := []string{
+			writeBeside(t, dir, "--check", unformatted),
+			writeBeside(t, dir, "--", unformatted),
+		}
+		writeBeside(t, dir, "other.toml", unformatted)
+
+		if got := tomlfmtIn(t, dir, "", args...); got.code != exitDone || got.stdout != "" || got.stderr != "" {
+			t.Fatalf("tomlfmt %v = %+v, want exit 0 and no output", args, got)
+		}
+
+		for _, path := range written {
+			if content := readFile(t, path); content != canonical {
+				t.Fatalf("after tomlfmt %v, %s holds %q, want %q", args, path, content, canonical)
+			}
+		}
+	}
+}
+
 func TestInvalidInput(t *testing.T) {
 	t.Parallel()
 
