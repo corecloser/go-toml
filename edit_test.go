@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -404,7 +405,121 @@ func TestDelete(t *testing.T) {
 			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("bin").Index(0)) },
 			want:   "[t]\nx = 1\n",
 		},
+		{
+			name:   "removes an element below a string's line that begins as a comment does",
+			source: "a = [\n  \"\"\"\n# not a comment\"\"\",\n  2,\n]\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a").Index(1)) },
+			want:   "a = [\n  \"\"\"\n# not a comment\"\"\",\n]\n",
+		},
+		{
+			name:   "removes an element with the comment lines above it, in a document of other line endings",
+			source: "a = [\r\n  1,\r\n  # two\r\n  2,\r\n]\r\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a").Index(1)) },
+			want:   "a = [\r\n  1,\r\n]\r\n",
+		},
+		{
+			name:   "keeps the comment of the element before",
+			source: "a = [\n  1, # one\n  # about two\n  2,\n  3,\n]\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a").Index(1)) },
+			want:   "a = [\n  1, # one\n  3,\n]\n",
+		},
+		{
+			name:   "keeps a comment a blank line sets apart",
+			source: "a = [\n  1,\n\n  # apart\n\n  2,\n  3,\n]\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a").Index(1)) },
+			want:   "a = [\n  1,\n\n  # apart\n\n  3,\n]\n",
+		},
+		{
+			name:   "keeps the comment after the element before, on its line",
+			source: "a = [1, # one\n  2]\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a").Index(1)) },
+			want:   "a = [1 # one\n  ]\n",
+		},
+		{
+			name:   "keeps the comment after the element before, its comma a line below",
+			source: "a = [\n  1,\n  2 # two\n  , 3\n]\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a").Index(2)) },
+			want:   "a = [\n  1,\n  2 # two\n   \n]\n",
+		},
+		{
+			name:   "keeps the comment after the member of an inline table before",
+			source: "x = { a = 1, # one\n  b = 2 }\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("x", "b")) },
+			want:   "x = { a = 1 # one\n   }\n",
+		},
+		{
+			name:   "keeps the comment above the element after",
+			source: "a = [1,\n  # about two\n  2,\n]\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a").Index(0)) },
+			want:   "a = [\n  # about two\n  2,\n]\n",
+		},
+		{
+			name:   "keeps a comment between the elements around it",
+			source: "a = [1, 2, # two\n  3]\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a").Index(1)) },
+			want:   "a = [1,  # two\n  3]\n",
+		},
+		{
+			name:   "keeps a comment between the members of an inline table that go",
+			source: "x = { a.b = 1, # one\n  a.c = 2, d = 3 }\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("x", "a")) },
+			want:   "x = {  # one\n  d = 3 }\n",
+		},
+		{
+			name:   "keeps the comment below the only element",
+			source: "deps = [\n  \"a\",\n  # add more here\n]\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("deps").Index(0)) },
+			want:   "deps = [\n  # add more here\n]\n",
+		},
+		{
+			name:   "keeps the comment on the bracket of the only element",
+			source: "deps = [ # keep sorted\n  \"a\",\n]\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("deps").Index(0)) },
+			want:   "deps = [ # keep sorted\n]\n",
+		},
+		{
+			name:   "keeps the comment on the bracket of the only element, on the last line",
+			source: "a = [ # c\n  1 ]\n",
+			edit:   func(d *toml.Document) error { return d.Delete(toml.Key("a").Index(0)) },
+			want:   "a = [ # c\n   ]\n",
+		},
 	})
+}
+
+// BenchmarkDeleteMembers measures Delete of all but one of the members of an inline
+// table, those under one dotted key. Its time for eight times as many members is the
+// reading: under a hundred times as long, and some hundreds when each member that
+// goes looks for the kept one among all the others.
+func BenchmarkDeleteMembers(b *testing.B) {
+	for _, members := range []int{250, 2000} {
+		b.Run(strconv.Itoa(members), func(b *testing.B) {
+			var src strings.Builder
+
+			src.WriteString("x = { ")
+
+			for member := range members {
+				src.WriteString("a.k" + strconv.Itoa(member) + " = 1, ")
+			}
+
+			src.WriteString("b = 1 }\n")
+
+			for b.Loop() {
+				b.StopTimer()
+
+				doc, err := toml.Parse([]byte(src.String()))
+				if err != nil {
+					b.Fatalf("Parse = %v", err)
+				}
+
+				b.StartTimer()
+
+				err = doc.Delete(toml.Key("x", "a"))
+				if err != nil || string(doc.Bytes()) != "x = { b = 1 }\n" {
+					b.Fatalf("Delete = %v, leaving %.40q; want the one member kept", err, doc.Bytes())
+				}
+			}
+		})
+	}
 }
 
 // texted is a text of its own making, which an edit writes as a string.
