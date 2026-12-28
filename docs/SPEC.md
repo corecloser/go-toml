@@ -54,18 +54,25 @@ TOML file, as a limen lint and fix lane.
     into a map keyed by an integer) are an error, as a key written twice is.
   The same check finds the unknown keys: the decoder's strict mode builds an error
   for each from the whole document, the square of them in time.
-  Errors carry line and column. Built on
+  An error carries the line and column it concerns when it has one place: an
+  `Error` whose `Line` is zero has none. Some failures of the decoder underneath
+  come with no place, among them a value that is not a string refused by a field's
+  `UnmarshalText` or by a `time.Time`, and a key the key type of a map cannot read.
+  Built on
   `pelletier/go-toml/v2`'s decoder; consumers never import go-toml themselves, so it
   can be replaced behind the API. `LocalDate`, `LocalTime` and `LocalDateTime` are
   its types under this package's names, since its decoder and encoder know a local
   date by its type: the fields and methods their documentation names are the API,
   what types of this package's own would carry in their place, and a test fails
   when an upgrade changes them.
-- **TOML 1.1, fully**, reading and writing. Invalid input is an error with line,
-  column and what was expected. One bound is the library's own: tables and arrays
-  nest at most a hundred deep, the root not counted. A document past it is invalid
-  input, and an edit that would take a document past it is refused, since what
-  formatting writes grows with the square of the nesting. Nothing bounds the keys of
+- **TOML 1.1, but for a leap second**, reading and writing. Invalid input is an error with line,
+  column and what was expected. One value of TOML 1.1 is refused as invalid input:
+  a time whose second is 60, a leap second (`23:59:60`), alone or in a date-time,
+  which the decoder underneath does not read. One bound is the library's own: tables
+  and arrays nest at most a hundred deep, the root not counted. A document past it
+  is invalid input, an error with no line and no column, and an edit that would take
+  a document past it is refused, since what formatting writes grows with the square
+  of the nesting. Nothing bounds the keys of
   a document, and the time to read one can grow with their square, in the decoder:
   about a second for 40,000 keys in one table, about five for 80,000, and in the
   same way for dotted keys that go round many small tables. A program that reads
