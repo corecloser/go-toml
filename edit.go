@@ -362,13 +362,23 @@ func (e *editing) splice(splices []edit.Splice) {
 	e.index = edit.New(e.src, root)
 }
 
+// element is node, the value at path, as an element of a collection: after prefix,
+// its key when it is a member of an inline table, and laid out for where it lands.
+func (e *editing) element(prefix string, path Path, node *syntax.Node) edit.Element {
+	node = e.ordered(path.names(), node)
+
+	return func(indent, column, after int) string {
+		return prefix + format.ValueAt(node, indent, column+utf8.RuneCountInString(prefix), after)
+	}
+}
+
 // set writes node, a rendered value, at path as a key-value.
 func (e *editing) set(path Path, node *syntax.Node) error {
 	names := path.names()
 
 	if exact, ok := e.index.Exact(names); ok {
-		indent, column := e.index.Place(exact)
-		e.splice([]edit.Splice{e.index.Replace(exact, format.ValueAt(e.ordered(names, node), indent, column))})
+		indent, column, after := e.index.Place(exact)
+		e.splice([]edit.Splice{e.index.Replace(exact, format.ValueAt(e.ordered(names, node), indent, column, after))})
 
 		return nil
 	}
@@ -421,10 +431,9 @@ func (e *editing) insert(path Path, node *syntax.Node) error {
 		}
 
 		key := append(slices.Clone(container.Prefix), rest.keys()...)
-		member := format.Names(key) + " = " + format.ValueAt(e.ordered(path.names(), node), 0, 0)
 		before := edit.InlineBefore(container.Collection, container.Prefix, key[len(container.Prefix)], tableNames,
 			e.sort)
-		e.splice(e.index.AddElement(container.Collection, member, before))
+		e.splice(e.index.AddElement(container.Collection, e.element(format.Names(key)+" = ", path, node), before))
 
 		return nil
 	}
@@ -458,8 +467,7 @@ func (e *editing) addElement(container edit.Container, path Path, node *syntax.N
 		)
 	}
 
-	e.splice(e.index.AddElement(container.Collection, format.ValueAt(e.ordered(path.names(), node), 0, 0),
-		edit.Count(container.Collection)))
+	e.splice(e.index.AddElement(container.Collection, e.element("", path, node), edit.Count(container.Collection)))
 
 	return nil
 }
@@ -521,7 +529,7 @@ func (e *editing) append(path Path, index int, node *syntax.Node, read any, foun
 
 	if found {
 		if exact, ok := e.index.Exact(path.names()); ok {
-			e.splice(e.index.AddElement(exact, format.ValueAt(e.ordered(element.names(), node), 0, 0), index))
+			e.splice(e.index.AddElement(exact, e.element("", element, node), index))
 
 			return nil
 		}
