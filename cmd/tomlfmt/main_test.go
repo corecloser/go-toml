@@ -323,6 +323,47 @@ func TestFileNamedLikeAFlag(t *testing.T) {
 	}
 }
 
+// TestCheckStandardInput holds --check on standard input to its diff and its exit
+// status: the formatted document is not written out, and no file is made.
+func TestCheckStandardInput(t *testing.T) {
+	t.Parallel()
+
+	const patch = `--- <stdin>
++++ <stdin> (formatted)
+@@ -1 +1 @@
+-a=1
++a = 1
+`
+
+	for _, test := range []struct {
+		name, stdin string
+		want        result
+	}{
+		{"unformatted", "a=1\n", result{code: exitDifferent, stdout: patch}},
+		{"formatted", canonical, result{code: exitDone}},
+		{"empty", "", result{code: exitDone}},
+		{"invalid", "a =\n", result{code: exitInvalid}},
+	} {
+		dir := t.TempDir()
+
+		got := tomlfmtIn(t, dir, test.stdin, "--check")
+		if got.code != test.want.code || got.stdout != test.want.stdout {
+			t.Errorf("tomlfmt --check on %s standard input = %+v, want %+v", test.name, got, test.want)
+		}
+
+		if invalid := strings.Contains(
+			got.stderr,
+			"<stdin>: invalid TOML: line 1",
+		); invalid != (got.code == exitInvalid) {
+			t.Errorf("tomlfmt --check on %s standard input wrote the error %q", test.name, got.stderr)
+		}
+
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Errorf("tomlfmt --check on %s standard input left %v (%v), want nothing", test.name, entries, err)
+		}
+	}
+}
+
 func TestInvalidInput(t *testing.T) {
 	t.Parallel()
 
