@@ -86,11 +86,25 @@ func (d *Document) Replace(node *syntax.Node, text string) Splice {
 }
 
 // Place returns the indent level of the line node starts on, two spaces a level,
-// and the 0-based character column it starts at.
-func (d *Document) Place(node *syntax.Node) (indent, column int) {
-	start, _ := d.span(node)
-	lineStart := bytes.LastIndexByte(d.src[:start], '\n') + 1
-	prefix := d.src[lineStart:start]
+// the 0-based character column it starts at, and the columns its line holds after
+// it up to the comma or the closing bracket that follows it there, if one does.
+func (d *Document) Place(node *syntax.Node) (indent, column, after int) {
+	start, end := d.span(node)
+	indent, column = d.at(start)
+
+	rest := bytes.TrimLeft(d.src[end:], " \t")
+	if len(rest) > 0 && strings.IndexByte(",]}", rest[0]) >= 0 {
+		after = utf8.RuneCount(d.src[end:len(d.src)-len(rest)]) + 1
+	}
+
+	return indent, column, after
+}
+
+// at returns the indent level of the line the byte at offset is on, and the 0-based
+// character column of that byte.
+func (d *Document) at(offset int) (indent, column int) {
+	lineStart := bytes.LastIndexByte(d.src[:offset], '\n') + 1
+	prefix := d.src[lineStart:offset]
 
 	spaces := len(prefix) - len(bytes.TrimLeft(prefix, " \t"))
 
@@ -406,39 +420,54 @@ func commentsAbove(children []*syntax.Node, first int) int {
 	}
 }
 
-// AddElement returns the splices adding element, an array's value or an inline
-// table's key-value as text, to a collection: before the element at index before,
-// or after the last when before is past them; on a line of its own when the
-// collection holds one element a line.
-func (d *Document) AddElement(collection *syntax.Node, element string, before int) []Splice {
+// Element gives the text of an element where an edit puts it: on a line at the indent
+// level, from the 0-based character column, on a line that holds after more columns
+// once the element ends.
+type Element func(indent, column, after int) string
+
+// AddElement returns the splices adding an element, an array's value or an inline
+// table's key-value, to a collection: before the element at index before, or after
+// the last when before is past them; on a line of its own when the collection holds
+// one element a line.
+func (d *Document) AddElement(collection *syntax.Node, element Element, before int) []Splice {
+	// What follows an element on its line: its comma, or the bracket that closes.
+	const follows = 1
+
 	all := elements(collection)
 
 	if len(all) == 0 {
-		if bytes.ContainsAny(d.text(collection), "#") {
-			start, _ := d.span(collection.Children[0])
+		start, _ := d.span(collection)
+		indent, column := d.at(start)
 
-			return []Splice{{Start: start + 1, End: start + 1, Text: "\n  " + element + ",\n"}}
+		if bytes.ContainsAny(d.text(collection), "#") {
+			return []Splice{{Start: start + 1, End: start + 1, Text: "\n  " + element(1, len("  "), follows) + ",\n"}}
 		}
 
 		if collection.Kind == syntax.KindInlineTable {
-			return []Splice{d.Replace(collection, "{ "+element+" }")}
+			return []Splice{d.Replace(collection, "{ "+element(indent, column+len("{ "), len(" }"))+" }")}
 		}
 
-		return []Splice{d.Replace(collection, "["+element+"]")}
+		return []Splice{d.Replace(collection, "["+element(indent, column+len("["), follows)+"]")}
+	}
+
+	ownLine := func(at int, beside *syntax.Node) Splice {
+		indent, _ := d.at(d.start(beside))
+		pad := strings.Repeat("  ", indent)
+
+		return Splice{Start: at, End: at, Text: pad + element(indent, len(pad), follows) + ",\n"}
 	}
 
 	places := placesOf(collection, all)
 
 	if before < len(all) {
 		if start, _, ok := d.ownLine(collection, places[before]); ok {
-			indent, _ := d.Place(all[before])
-
-			return []Splice{{Start: start, End: start, Text: strings.Repeat("  ", indent) + element + ",\n"}}
+			return []Splice{ownLine(start, all[before])}
 		}
 
-		start, _ := d.span(all[before])
+		start := d.start(all[before])
+		indent, column := d.at(start)
 
-		return []Splice{{Start: start, End: start, Text: element + ", "}}
+		return []Splice{{Start: start, End: start, Text: element(indent, column, follows) + ", "}}
 	}
 
 	last := all[len(all)-1]
@@ -446,8 +475,7 @@ func (d *Document) AddElement(collection *syntax.Node, element string, before in
 	comma := d.commaAfter(collection, last)
 
 	if _, end, ok := d.ownLine(collection, places[len(all)-1]); ok {
-		indent, _ := d.Place(last)
-		splices := []Splice{{Start: end, End: end, Text: strings.Repeat("  ", indent) + element + ",\n"}}
+		splices := []Splice{ownLine(end, last)}
 
 		if comma < 0 {
 			splices = append(splices, Splice{Start: lastEnd, End: lastEnd, Text: ","})
@@ -457,10 +485,20 @@ func (d *Document) AddElement(collection *syntax.Node, element string, before in
 	}
 
 	if comma >= 0 {
-		return []Splice{{Start: comma + 1, End: comma + 1, Text: " " + element + ","}}
+		indent, column := d.at(comma + 1)
+
+		return []Splice{{Start: comma + 1, End: comma + 1, Text: " " + element(indent, column+len(" "), follows) + ","}}
 	}
 
-	return []Splice{{Start: lastEnd, End: lastEnd, Text: ", " + element}}
+	indent, column := d.at(lastEnd)
+
+	return []Splice{{Start: lastEnd, End: lastEnd, Text: ", " + element(indent, column+len(", "), follows)}}
+}
+
+func (d *Document) start(n *syntax.Node) int {
+	start, _ := d.span(n)
+
+	return start
 }
 
 // commaAround returns the offset of the comma that separates the element at place

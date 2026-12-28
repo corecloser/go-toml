@@ -1,0 +1,36 @@
+grouped = [
+  # group one
+  1,
+  2,
+
+  # group two
+  3,
+]
+edges = [
+  1,
+  2,
+]
+joined = [1, 2]
+split = [1, 2]
+before_the_comma = [1, 2]
+table = { a = 1, b = 2 }
+nested = [[1, 2], { a = 1, b = 2 }, [3, 4]]
+commented = [ # about the array
+  1, # one
+
+  # about two
+
+  2,
+  # the last word
+]
+none = []
+kept = [
+  1,
+
+  2,
+]
+kept_table = {
+  a = 1,
+
+  b = 2,
+}

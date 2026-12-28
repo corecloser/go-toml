@@ -12,13 +12,14 @@ import (
 
 // Format returns the document in the canonical layout: one space around "=", no
 // indentation outside collections, one blank line before each table, runs of blank
-// lines collapsed, arrays and inline tables on one line when they hold no comment,
-// have no comma after their last element and fit in 100 columns, otherwise one
-// element per line with a trailing comma,
-// comments kept where they were, keys unquoted where TOML allows, values spelled as
-// they were; keys in the order written, unless [WithOrder] orders them. The result
-// is checked to mean what the document means; one that does not is an [ErrInternal]
-// error, never returned.
+// lines collapsed to one, arrays and inline tables on one line when they hold no
+// comment, have no comma after their last element and fit in 100 columns, otherwise
+// one element per line with a trailing comma and the blank lines between elements
+// kept as one, comments kept where they were, less the spaces and tabs at their
+// end, keys unquoted where TOML allows, values spelled as they were; keys in the
+// order written, unless [WithOrder] orders them. The result is checked to mean
+// what the document means; one that does not is an [ErrInternal] error, never
+// returned.
 func (d *Document) Format(opts ...Option) ([]byte, error) {
 	root := d.tree()
 

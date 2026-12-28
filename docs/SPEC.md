@@ -125,7 +125,7 @@ TOML file, as a limen lint and fix lane.
 Decided once, with no options beyond those listed:
 
 - UTF-8, LF line endings, one final newline, no trailing whitespace, no tabs outside
-  strings.
+  strings and comments.
 - One space on each side of `=`; no alignment of `=` or of values across lines (an
   added longer key must not rewrite its neighbours in a diff).
 - One blank line before each table header and array-of-tables header except the
@@ -136,11 +136,16 @@ Decided once, with no options beyond those listed:
   spaces, with a trailing comma. A comma after the last element is the author's word
   that the collection is one element per line, and keeps it so even once it would
   fit (the "magic trailing comma" of Black, ruff and tombi): a list laid out for
-  clean diffs as it grows is never collapsed.
+  clean diffs as it grows is never collapsed. A collection that holds a comment is
+  one element per line too. Where it is one element per line, a run of blank lines
+  between two elements is kept as one, and none is kept after the opening bracket
+  or before the closing one; a collection brought to one line keeps none, nor does
+  an inline table formatted with a key order.
 - Comments kept, attached to the item they precede or follow on the same line, one
-  space before a trailing `#`. Their text is kept as written: a comment is free text,
-  and making it start with `# ` would rewrite `#:schema` directives, banners of `#`
-  and commented-out code alike.
+  space before a trailing `#`. Their text is kept as written, a tab inside it
+  included, less the spaces and tabs at its end: a comment is free text, and making
+  it start with `# ` would rewrite `#:schema` directives, banners of `#` and
+  commented-out code alike.
 - String forms, number and date spellings: kept as written.
 - Key order: kept as written, unless a schema orders it (below).
 

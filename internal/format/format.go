@@ -2,7 +2,8 @@
 // "=", no indentation outside collections, one blank line before each table, blank
 // lines collapsed, collections on one line when they fit, comments kept where they
 // were. Values are written exactly as they were spelled; only what lies between
-// tokens changes, and keys lose quotes they never needed.
+// tokens changes, keys lose quotes they never needed, and comments the spaces and
+// tabs at their end.
 package format
 
 import (
@@ -70,7 +71,7 @@ func Document(root *syntax.Node) []byte {
 		}
 
 		if current.comment != nil {
-			out.Write(current.comment.Text)
+			out.Write(comment(current.comment))
 		}
 
 		out.WriteByte('\n')
@@ -128,6 +129,12 @@ func blankBefore(lines []line, i int) bool {
 	return end < len(lines) && lines[end].header()
 }
 
+// comment returns a comment's text without the spaces and tabs at its end: a line
+// ends with no whitespace. A tab before its last character is the author's text.
+func comment(node *syntax.Node) []byte {
+	return bytes.TrimRight(node.Text, " \t")
+}
+
 func expression(node *syntax.Node) string {
 	switch node.Kind { //nolint:exhaustive // the kinds that can occur here are named; default is every other by design
 	case syntax.KindTable:
@@ -135,7 +142,7 @@ func expression(node *syntax.Node) string {
 	case syntax.KindArrayTable:
 		return "[[" + key(node.Key()) + "]]"
 	default:
-		return keyValue(node, 0)
+		return keyValue(node, 0, 0)
 	}
 }
 
@@ -243,24 +250,26 @@ func Quote(text string) string {
 }
 
 // ValueAt renders a value whose first character is at the 0-based character
-// column, on a line at the indent level.
-func ValueAt(node *syntax.Node, indent, column int) string {
-	return value(node, indent, column)
+// column, on a line at the indent level, which holds after more columns once the
+// value ends: the comma of an element, the bracket that closes its collection.
+func ValueAt(node *syntax.Node, indent, column, after int) string {
+	return value(node, indent, column, after)
 }
 
-func keyValue(n *syntax.Node, indent int) string {
+func keyValue(n *syntax.Node, indent, after int) string {
 	prefix := key(n.Key()) + " = "
 
-	return prefix + value(n.Value(), indent, indent*2+utf8.RuneCountInString(prefix))
+	return prefix + value(n.Value(), indent, indent*2+utf8.RuneCountInString(prefix), after)
 }
 
-// value renders a value starting at column, at the indent level of its line.
-func value(n *syntax.Node, indent, column int) string {
+// value renders a value starting at column, at the indent level of its line, which
+// holds after more columns once the value ends: the comma of an element.
+func value(n *syntax.Node, indent, column, after int) string {
 	if n.IsToken() {
 		return string(n.Text)
 	}
 
-	return collection(n, indent, column)
+	return collection(n, indent, column, after)
 }
 
 // entry is one element of a collection, with the comment trailing it on its line, or
@@ -268,6 +277,8 @@ func value(n *syntax.Node, indent, column int) string {
 type entry struct {
 	element *syntax.Node
 	comment *syntax.Node
+	// blank is a blank line between this entry and the one before it.
+	blank bool
 }
 
 // members is a collection taken apart: its brackets, the comment trailing the opening
@@ -287,17 +298,22 @@ func membersOf(collection *syntax.Node) members {
 		result.open, result.closing = "{", "}"
 	}
 
-	lineEnded := false
+	// empty is a line that holds nothing so far; blank, a blank line since the last
+	// entry. The opening bracket's line is not empty, and a blank line with no entry
+	// before it, or none after it, is dropped.
+	lineEnded, empty, blank := false, false, false
 
 	for _, member := range collection.Children[1 : len(collection.Children)-1] {
 		switch member.Kind { //nolint:exhaustive // the kinds that can occur here are named; default is every other by design
 		case syntax.KindWhitespace:
 		case syntax.KindComma:
-			result.trailingComma = true
+			result.trailingComma, empty = true, false
 		case syntax.KindNewline:
-			lineEnded = true
+			blank = blank || empty
+			lineEnded, empty = true, true
 		case syntax.KindComment:
 			last := len(result.entries) - 1
+			empty = false
 
 			switch {
 			case !lineEnded && last < 0:
@@ -305,11 +321,12 @@ func membersOf(collection *syntax.Node) members {
 			case !lineEnded && result.entries[last].element != nil:
 				result.entries[last].comment = member
 			default:
-				result.entries = append(result.entries, entry{comment: member})
+				result.entries = append(result.entries, entry{comment: member, blank: blank && last >= 0})
+				blank = false
 			}
 		default:
-			result.entries = append(result.entries, entry{element: member})
-			lineEnded, result.trailingComma = false, false
+			result.entries = append(result.entries, entry{element: member, blank: blank && len(result.entries) > 0})
+			lineEnded, empty, blank, result.trailingComma = false, false, false, false
 		}
 	}
 
@@ -317,14 +334,15 @@ func membersOf(collection *syntax.Node) members {
 }
 
 // collection renders an array or an inline table on one line when it holds no comment,
-// has no comma after its last element, and fits in width from column; otherwise one
+// has no comma after its last element, and fits in width from column with the after
+// columns that follow it; otherwise one
 // entry per line, indented one level deeper than its line, each element followed by
-// a comma. That comma is what keeps it one per line from then on, even once it would
-// fit.
-func collection(n *syntax.Node, indent, column int) string {
+// a comma, a run of blank lines between two entries kept as one. That comma is what
+// keeps it one per line from then on, even once it would fit.
+func collection(n *syntax.Node, indent, column, after int) string {
 	parts := membersOf(n)
 
-	if oneLine, ok := flat(n); ok && column+utf8.RuneCountInString(oneLine) <= width {
+	if oneLine, ok := flat(n); ok && column+utf8.RuneCountInString(oneLine)+after <= width {
 		return oneLine
 	}
 
@@ -334,7 +352,7 @@ func collection(n *syntax.Node, indent, column int) string {
 
 	if parts.comment != nil {
 		out.WriteByte(' ')
-		out.Write(parts.comment.Text)
+		out.Write(comment(parts.comment))
 	}
 
 	out.WriteByte('\n')
@@ -342,10 +360,14 @@ func collection(n *syntax.Node, indent, column int) string {
 	pad := strings.Repeat("  ", indent+1)
 
 	for _, item := range parts.entries {
+		if item.blank {
+			out.WriteByte('\n')
+		}
+
 		out.WriteString(pad)
 
 		if item.element != nil {
-			out.WriteString(element(item.element, indent+1, len(pad)))
+			out.WriteString(element(item.element, indent+1, len(pad), len(",")))
 			out.WriteByte(',')
 
 			if item.comment != nil {
@@ -354,7 +376,7 @@ func collection(n *syntax.Node, indent, column int) string {
 		}
 
 		if item.comment != nil {
-			out.Write(item.comment.Text)
+			out.Write(comment(item.comment))
 		}
 
 		out.WriteByte('\n')
@@ -368,12 +390,12 @@ func collection(n *syntax.Node, indent, column int) string {
 
 // element renders an element of a collection: a value, or an inline table's
 // key-value.
-func element(n *syntax.Node, indent, column int) string {
+func element(n *syntax.Node, indent, column, after int) string {
 	if n.Kind == syntax.KindKeyValue {
-		return keyValue(n, indent)
+		return keyValue(n, indent, after)
 	}
 
-	return value(n, indent, column)
+	return value(n, indent, column, after)
 }
 
 // flat renders n on one line, if it can be: no comment inside it and no value
