@@ -12,6 +12,7 @@ import (
 	gotoml "github.com/pelletier/go-toml/v2"
 
 	"go.farcloser.world/toml"
+	"go.farcloser.world/toml/schema"
 )
 
 type editCase struct {
@@ -867,36 +868,31 @@ func TestEditRefuses(t *testing.T) {
 	}
 }
 
-// TestEditWithSchema holds edits to the schema's order: a new key-value, member or
+// TestEditWithOrder holds edits to the order asked for: a new key-value, member or
 // section goes where the order puts it among its siblings, and a new table's keys
 // are in the order.
-func TestEditWithSchema(t *testing.T) {
+func TestEditWithOrder(t *testing.T) {
 	t.Parallel()
 
-	schema := loadSchema(t, `{
-		"$schema": "https://json-schema.org/draft/2020-12/schema",
-		"type": "object",
-		"x-tombi-table-keys-order": "schema",
-		"properties": {
-			"schema": {}, "platforms": {},
-			"tools": {
-				"type": "object",
-				"x-tombi-table-keys-order": "ascending",
-				"additionalProperties": {
-					"type": "object",
-					"x-tombi-table-keys-order": "schema",
-					"properties": { "source": {}, "version": {}, "asset": {}, "ext": {
-						"type": "object", "x-tombi-table-keys-order": "ascending"
-					} }
-				}
-			},
-			"include": { "type": "array", "items": {
-				"type": "object", "x-tombi-table-keys-order": "schema", "properties": { "path": {}, "exclude": {} }
-			} }
+	// The root's keys and each tool's are listed, any other after them as
+	// written; the tools and each one's ext are sorted; so are the keys of each
+	// element of include, listed.
+	with := toml.WithOrder(func(map[string]any) func(table, keys []string) []string {
+		return func(table, keys []string) []string {
+			switch at := strings.Join(table, "."); {
+			case at == "":
+				return first(keys, "schema", "platforms", "tools", "include")
+			case at == "tools", strings.HasSuffix(at, ".ext"):
+				return sorted(keys)
+			case strings.HasPrefix(at, "tools."):
+				return first(keys, "source", "version", "asset", "ext")
+			case strings.HasPrefix(at, "include."):
+				return first(keys, "path", "exclude")
+			default:
+				return keys
+			}
 		}
-	}`)
-
-	with := toml.WithSchema(schema)
+	})
 
 	runEdits(t, []editCase{
 		{
@@ -1053,12 +1049,12 @@ func isContainer(value any) bool {
 func TestEditsAreFormatted(t *testing.T) {
 	t.Parallel()
 
-	schema, err := toml.LoadSchema(filepath.Join("testdata", "edit", "manifest.schema.json"))
+	manifest, err := schema.Load(filepath.Join("testdata", "edit", "manifest.schema.json"))
 	if err != nil {
-		t.Fatalf("LoadSchema: %v", err)
+		t.Fatalf("Load: %v", err)
 	}
 
-	with := toml.WithSchema(schema)
+	with := toml.WithOrder(manifest.Order)
 	doc := parse(t, nil)
 
 	type resolved struct {

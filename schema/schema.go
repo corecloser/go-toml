@@ -1,5 +1,3 @@
-// Package schema validates decoded TOML against a JSON Schema and orders a table's
-// keys by the schema's x-tombi-table-keys-order annotations.
 package schema
 
 import (
@@ -14,20 +12,33 @@ import (
 	"go.farcloser.world/xos"
 )
 
-// ErrInvalid is wrapped by the error about a file that is not a JSON Schema, or
-// whose annotations this package cannot apply.
-var ErrInvalid = errors.New("invalid JSON Schema")
+var (
+	// ErrInvalid is wrapped by the error about a file [Load] cannot use: not a JSON
+	// Schema, or with an annotation this package cannot apply. It is the error too
+	// of [Schema.Validate] on no schema.
+	ErrInvalid = errors.New("invalid JSON Schema")
+	// ErrViolation is the Err of each of the [Violations] of a schema.
+	ErrViolation = errors.New("does not match the schema")
+)
 
 var errRemote = errors.New("a schema is a local file, never fetched")
 
 // annotation is the keyword naming a table's key order.
 const annotation = "x-tombi-table-keys-order"
 
-// Schema is a compiled JSON Schema, with what ordering keys needs of each of its
-// subschemas.
+// Schema is a JSON Schema for a TOML document, compiled: [Schema.Validate] checks a
+// document against it, and [Schema.Order] is the order its x-tombi-table-keys-order
+// annotations give a document's keys. A nil *Schema is no schema, as is the zero
+// Schema: it orders nothing, and Validate refuses it.
 type Schema struct {
-	root  *jsonschema.Schema
+	root *jsonschema.Schema
+	// infos is what ordering keys needs of each subschema.
 	infos map[*jsonschema.Schema]info
+}
+
+// none reports whether s is no schema.
+func (s *Schema) none() bool {
+	return s == nil || s.root == nil
 }
 
 // info is what a subschema says of key order: its annotation, if any, and its
@@ -37,7 +48,17 @@ type info struct {
 	properties []string
 }
 
-// Load reads and compiles the schema at path, and the local files it refers to.
+// Load reads the schema at path, and the files its references name, relative to it.
+// A schema is a local file: a reference to anything else is an error, never a
+// download, and so is a file URL that names a host.
+//
+// On Windows a schema is read only from a path on a drive letter (C:\... or
+// C:/...). A share (\\host\share) is refused, the working directory's included: a
+// relative path is made absolute first, and under a share it is on that share. The
+// \\?\ and \\.\ forms are refused as well, a local file's included.
+//
+// A file that is not a JSON Schema, or an annotation this package cannot apply, is
+// an error wrapping [ErrInvalid]; a file that cannot be read, the error reading it.
 func Load(path string) (*Schema, error) {
 	files := &loader{documents: map[string]*node{}}
 

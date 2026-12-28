@@ -15,10 +15,14 @@ doc, err := toml.Parse(data) // doc.Bytes() is data, byte for byte
 ```
 
 ```go
-schema, err := toml.LoadSchema("config.schema.json") // a local JSON Schema
-err = doc.Validate(schema)                           // toml.Violations, each with line and column
-formatted, err := doc.Format(toml.WithSchema(schema)) // keys in the schema's order
+loaded, err := schema.Load("config.schema.json")           // a local JSON Schema
+err = loaded.Validate(doc)                                 // schema.Violations, each with line and column
+formatted, err := doc.Format(toml.WithOrder(loaded.Order)) // keys in the schema's order
 ```
+
+JSON Schema is a package of its own, `go.farcloser.world/toml/schema`: a program that
+does not import it links no validator. `toml.WithOrder` takes any order of a table's
+keys, a schema's or the caller's own.
 
 ```sh
 tomlfmt config.toml                         # format in place
@@ -27,10 +31,10 @@ tomlfmt --schema config.schema.json a.toml  # validate (exit 4), and order keys 
 ```
 
 ```go
-doc.Set(toml.Key("tools", "fmt", "version"), "v1.5.0")         // only the value's bytes change
-doc.SetTable(toml.Key("tools", "jq"), tool, toml.WithSchema(s)) // a section, where the schema orders it
-doc.Append(toml.Key("include"), include)                        // an [[include]] element
-doc.Delete(toml.Key("tools", "query"))                          // its sections and comments
+doc.Set(toml.Key("tools", "fmt", "version"), "v1.5.0")                    // only the value's bytes change
+doc.SetTable(toml.Key("tools", "jq"), tool, toml.WithOrder(loaded.Order)) // a section, where the schema orders it
+doc.Append(toml.Key("include"), include)                                  // an [[include]] element
+doc.Delete(toml.Key("tools", "query"))                                    // its sections and comments
 ```
 
 A file whose first line that is not blank is `#:schema <path>` names its own schema,

@@ -27,12 +27,9 @@
 // that embeds what is no struct, when it is an interface or its type is exported;
 // one that embeds, under a name of its own, a struct of a type that is not exported.
 //
-// [LoadSchema] reads a JSON Schema from a local file. [Document.Validate] checks a
-// document against it and returns [Violations], each wrapping [ErrViolation] with
-// the line, column and key of the value; [WithSchema] has [Document.Format] order
-// each table's keys by the schema's x-tombi-table-keys-order annotations. A file
-// LoadSchema cannot use is an error wrapping [ErrSchema], as is validating against
-// no schema, a nil one or the zero [Schema].
+// [WithOrder] has [Document.Format] and the edits write each table's keys in an
+// order the caller gives. Package [go.farcloser.world/toml/schema] checks a document
+// against a JSON Schema, and gives the order the schema's annotations put keys in.
 //
 // [Document.Set], [Document.SetTable], [Document.Append] and [Document.Delete] edit
 // a document by byte range at a [Path]: every byte outside the edit is kept. Each

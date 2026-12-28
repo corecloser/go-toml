@@ -9,12 +9,16 @@ TOML file, as a limen lint and fix lane.
 
 - Repository `corecloser/go-toml`, module `go.farcloser.world/toml`, under the
   fleet's tooling (limen) like every other repository.
-- The repository root (package `toml`): the library. `cmd/tomlfmt/`: the command.
+- The repository root (package `toml`): the library. `schema/` (package `schema`):
+  JSON Schema, validation and key order, apart from the root, which does not import
+  it: a program that only reads, edits or formats TOML links no validator.
+  `cmd/tomlfmt/`: the command.
 - Go, the book's baseline `go` directive; `go.farcloser.world/xos` for every file
   call it covers, and `go.farcloser.world/filesystem`'s `WriteFile` to write a
   file atomically. The library's two dependencies, pinned: `pelletier/go-toml/v2` (its decoder) and
   `santhosh-tekuri/jsonschema/v6` (validation), with `golang.org/x/text`, which
-  jsonschema requires, for its messages; any other is argued in the pull request
+  jsonschema requires, for its messages, both imported by package `schema` alone;
+  any other is argued in the pull request
   that adds it. Tests also use `toml-lang/toml-test/v2`, the official
   suite, which embeds its cases: those tests are a module of their own,
   `internal/suite/`, so that the library's `go.mod` does not require it.
@@ -90,13 +94,23 @@ TOML file, as a limen lint and fix lane.
   spelled canonically: basic strings, floats in their shortest form, keys bare where
   TOML allows. Every byte outside the edited range is
   unchanged. A new node is written in the canonical layout (below). With
-  `WithSchema`, a new key-value or section goes where the schema's order puts it
-  among its siblings, and a new table's keys follow the order.
+  `WithOrder`, a new key-value or section goes where the order puts it among its
+  siblings, and a new table's keys follow the order.
 - **Formatting.** `doc.Format(...Option) ([]byte, error)` applies the canonical
-  layout to the whole document; `WithSchema(schema)` adds the schema's key order.
-- **Schemas.** `LoadSchema(path)` reads a JSON Schema; `doc.Validate(schema)` returns
-  nil or `Violations`, each an `Error` with key path, line and column, and against
-  no schema, a nil one or the zero `Schema`, an error wrapping `ErrSchema`;
+  layout to the whole document; `WithOrder(order)` adds a key order.
+- **Key order.** `WithOrder` takes the caller's function. It is called once with
+  the document, decoded as `Decode` reads it into a `map[string]any` (as it will be
+  once the edit is made, for an edit), and returns the function that is given a
+  table's path and keys of it as written, and returns those keys in the order
+  wanted. An answer that is not those keys in some order, one left out, added or
+  repeated, leaves them as written, as does no function: no key is dropped or
+  written twice. The root package imports no schema: a schema's order is one such
+  function.
+- **Schemas**, in package `schema`. `schema.Load(path)` reads a JSON Schema;
+  `loaded.Validate(doc)` returns nil or `Violations`, each a `toml.Error` with key
+  path, line and column, and on no schema, a nil one or the zero `Schema`, an error
+  wrapping `schema.ErrInvalid`; `loaded.Order` is the order the schema's annotations
+  give, what `WithOrder` takes. In the root,
   `doc.SchemaDirective()` returns what a `#:schema` first line names, blank lines
   above it and whitespace before it left aside. The directive is the document's, and
   no key's or table's comment: an edit writes below its line, and removes what is
@@ -183,8 +197,8 @@ forms are refused as well, a local file's included.
     tomlfmt never guesses an order.
 
 The same order is what a program writing through the library gets (`Format` and the
-editing operations take the schema), so a file written by a program and the same file
-formatted by tomlfmt are the same bytes.
+editing operations take the schema's order, `WithOrder(loaded.Order)`), so a file
+written by a program and the same file formatted by tomlfmt are the same bytes.
 
 ## The command
 
@@ -230,6 +244,8 @@ tomlfmt --version
   of bytes; edits with a schema write what `Format` with the schema would; fuzzing
   holds every edit of every value of every document to never failing its own
   meaning check.
+- Key order: what the caller's function is given by `Format` and by each edit, and
+  that an answer that is not the keys it was asked about leaves them as written.
 
 ## Not in scope
 

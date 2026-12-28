@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"go.farcloser.world/toml/internal/schema"
 	"go.farcloser.world/toml/internal/syntax"
 )
 
@@ -21,12 +20,6 @@ var (
 	// ErrInternal is wrapped by an error that is a bug in this package, not a fault of
 	// the input: the syntax tree failing on a document the decoder accepted.
 	ErrInternal = errors.New("internal error in go.farcloser.world/toml")
-	// ErrSchema is wrapped by the error about a file [LoadSchema] cannot use: not a
-	// JSON Schema, or with an annotation this package cannot apply. It is the error
-	// too of [Document.Validate] given no schema.
-	ErrSchema = schema.ErrInvalid
-	// ErrViolation is wrapped by each of the [Violations] of a schema.
-	ErrViolation = errors.New("does not match the schema")
 )
 
 // Error is a failure at a place in a document.
@@ -36,8 +29,9 @@ var (
 // string, and a character of the message that does not print is written as its
 // escape. Key and Msg themselves hold the document's characters as they are.
 type Error struct {
-	// Err is the sentinel the failure wraps: ErrInvalid, ErrDecode, ErrViolation or
-	// ErrInternal, and for an edit that is refused ErrNotFound, ErrConflict or ErrValue.
+	// Err is the sentinel the failure wraps: ErrInvalid, ErrDecode or ErrInternal, and
+	// for an edit that is refused ErrNotFound, ErrConflict or ErrValue. For a
+	// violation of a schema it is the schema package's ErrViolation.
 	Err error
 	// Line and Column are 1-based, Column counting characters; both are zero when the
 	// failure has no single place.

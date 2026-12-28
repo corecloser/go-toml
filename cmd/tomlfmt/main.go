@@ -35,6 +35,7 @@ import (
 
 	"go.farcloser.world/toml"
 	"go.farcloser.world/toml/internal/diff"
+	"go.farcloser.world/toml/schema"
 )
 
 const (
@@ -84,7 +85,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitDone
 	}
 
-	job := &formatter{stdout: stdout, stderr: stderr, check: *check, schemas: map[string]*toml.Schema{}}
+	job := &formatter{stdout: stdout, stderr: stderr, check: *check, schemas: map[string]*schema.Schema{}}
 
 	if *schemaPath != "" {
 		var code int
@@ -111,9 +112,9 @@ type formatter struct {
 	stdout, stderr io.Writer
 	check          bool
 	// given is the schema --schema names, if any.
-	given *toml.Schema
+	given *schema.Schema
 	// schemas are those directives named, by path.
-	schemas map[string]*toml.Schema
+	schemas map[string]*schema.Schema
 }
 
 // worst keeps the more serious of two exit codes.
@@ -185,19 +186,19 @@ func (f *formatter) format(name, dir string, source []byte) ([]byte, int) {
 		return f.fail(name, err, exitInvalid)
 	}
 
-	schema, code := f.schemaOf(name, dir, doc)
+	against, code := f.schemaOf(name, dir, doc)
 	if code != exitDone {
 		return nil, code
 	}
 
 	var opts []toml.Option
 
-	if schema != nil {
-		if violations := doc.Validate(schema); violations != nil {
+	if against != nil {
+		if violations := against.Validate(doc); violations != nil {
 			return f.fail(name, violations, exitViolation)
 		}
 
-		opts = append(opts, toml.WithSchema(schema))
+		opts = append(opts, toml.WithOrder(against.Order))
 	}
 
 	formatted, err := doc.Format(opts...)
@@ -210,7 +211,7 @@ func (f *formatter) format(name, dir string, source []byte) ([]byte, int) {
 
 // fail reports err about the named input, one line per violation, and returns code.
 func (f *formatter) fail(name string, err error, code int) ([]byte, int) {
-	if violations, ok := errors.AsType[toml.Violations](err); ok {
+	if violations, ok := errors.AsType[schema.Violations](err); ok {
 		for _, violation := range violations {
 			fmt.Fprintf(f.stderr, "tomlfmt: %s: %v\n", name, violation)
 		}
@@ -225,7 +226,7 @@ func (f *formatter) fail(name string, err error, code int) ([]byte, int) {
 
 // schemaOf returns the schema for a document: --schema's, else the one its directive
 // names, else none.
-func (f *formatter) schemaOf(name, dir string, doc *toml.Document) (*toml.Schema, int) {
+func (f *formatter) schemaOf(name, dir string, doc *toml.Document) (*schema.Schema, int) {
 	if f.given != nil {
 		return f.given, exitDone
 	}
@@ -251,27 +252,27 @@ func (f *formatter) schemaOf(name, dir string, doc *toml.Document) (*toml.Schema
 		location = filepath.Join(dir, location)
 	}
 
-	if schema, loaded := f.schemas[location]; loaded {
-		return schema, exitDone
+	if known, found := f.schemas[location]; found {
+		return known, exitDone
 	}
 
-	schema, code := f.load(location)
+	loaded, code := f.load(location)
 	if code == exitDone {
-		f.schemas[location] = schema
+		f.schemas[location] = loaded
 	}
 
-	return schema, code
+	return loaded, code
 }
 
-func (f *formatter) load(path string) (*toml.Schema, int) {
-	schema, err := toml.LoadSchema(path)
+func (f *formatter) load(path string) (*schema.Schema, int) {
+	loaded, err := schema.Load(path)
 	if err == nil {
-		return schema, exitDone
+		return loaded, exitDone
 	}
 
 	fmt.Fprintf(f.stderr, "tomlfmt: %v\n", err)
 
-	if errors.Is(err, toml.ErrSchema) {
+	if errors.Is(err, schema.ErrInvalid) {
 		return nil, exitInvalid
 	}
 

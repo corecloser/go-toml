@@ -9,7 +9,6 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"go.farcloser.world/toml/internal/order"
 	"go.farcloser.world/toml/internal/versionsort"
 )
 
@@ -134,11 +133,23 @@ func parseGroup(key string, member *node) (group, error) {
 	return group{keys: keys, strategy: chosen}, nil
 }
 
-// Sorter returns the order of the keys of instance's tables, instance being a
-// decoded document as [Instance] makes it.
-func (s *Schema) Sorter(instance any) order.Sorter {
-	return func(path, keys []string) []string {
-		schemas, ok := s.at(path, instance)
+// Order returns the order the schema's x-tombi-table-keys-order annotations give the
+// keys of each table of document, a document as [toml.Decode] reads it into a map:
+// what [toml.WithOrder] takes. The function it returns is given a table's path, an
+// element of an array as its index in decimal, and keys of that table, and returns
+// those keys in order: the keys the table's annotation orders, as it orders them,
+// then any other in the order given. The keys of a table no annotation covers, and
+// of one the document does not hold, are returned as given. A nil schema is none, as
+// is the zero [Schema]: every table's keys are returned as given.
+func (s *Schema) Order(document map[string]any) func(table, keys []string) []string {
+	if s.none() {
+		return func(_, keys []string) []string { return keys }
+	}
+
+	read := instance(document)
+
+	return func(table, keys []string) []string {
+		schemas, ok := s.at(table, read)
 		if !ok {
 			return keys
 		}
@@ -147,9 +158,10 @@ func (s *Schema) Sorter(instance any) order.Sorter {
 	}
 }
 
-// at returns the subschemas that apply to the value at path.
-func (s *Schema) at(path []string, instance any) ([]*jsonschema.Schema, bool) {
-	value := instance
+// at returns the subschemas that apply to the value at path in read, which
+// [instance] made.
+func (s *Schema) at(path []string, read any) ([]*jsonschema.Schema, bool) {
+	value := read
 	schemas := closure([]*jsonschema.Schema{s.root}, value)
 
 	for _, step := range path {
@@ -300,7 +312,8 @@ func sortedPatterns(subschema *jsonschema.Schema) []jsonschema.Regexp {
 	return patterns
 }
 
-// sort orders keys of a table schemas apply to by the first annotation among them.
+// sort orders keys of a table schemas apply to by the first annotation among them:
+// the keys its groups hold, group after group, then those none holds, as given.
 func (s *Schema) sort(schemas []*jsonschema.Schema, keys []string) []string {
 	groups := s.annotation(schemas)
 	if groups == nil {
@@ -327,6 +340,12 @@ func (s *Schema) sort(schemas []*jsonschema.Schema, keys []string) []string {
 		}
 
 		result = append(result, members...)
+	}
+
+	for _, key := range keys {
+		if !placed[key] {
+			result = append(result, key)
+		}
 	}
 
 	return result

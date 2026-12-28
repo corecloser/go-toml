@@ -15,9 +15,36 @@ import (
 )
 
 // Sorter returns keys, the distinct first parts of keys written together in the table
-// at path, in the order they are to be written. A key it leaves out keeps its place
-// after those it returns, in the order written.
+// at path, in the order they are to be written: every one of them, once.
 type Sorter func(path, keys []string) []string
+
+// Held returns sort held to what a Sorter returns, for one whose answer is not
+// known to be that: an answer that is not keys in some order, one left out, added or
+// repeated, is keys as they were. sort is given copies of path and keys. A nil sort
+// is none, and Held returns nil.
+func Held(sort Sorter) Sorter {
+	if sort == nil {
+		return nil
+	}
+
+	return func(path, keys []string) []string {
+		sorted := sort(slices.Clone(path), slices.Clone(keys))
+		if !reordered(keys, sorted) {
+			return keys
+		}
+
+		return sorted
+	}
+}
+
+// reordered reports whether sorted is keys in some order.
+func reordered(keys, sorted []string) bool {
+	if len(sorted) != len(keys) {
+		return false
+	}
+
+	return slices.Equal(slices.Sorted(slices.Values(keys)), slices.Sorted(slices.Values(sorted)))
+}
 
 // Keys returns the tree of the document root with its keys in sort's order. root is
 // left as it is: the result shares the nodes that do not change.
@@ -185,7 +212,7 @@ func ordered(items []item, path []string, sort Sorter) []item {
 
 	result := make([]item, 0, len(items))
 
-	for _, first := range permutation(firsts, sort(path, slices.Clone(firsts))) {
+	for _, first := range sort(path, firsts) {
 		group := byName[first]
 		if len(group) > 1 {
 			group = ordered(group, append(slices.Clip(path), first), sort)
@@ -193,28 +220,6 @@ func ordered(items []item, path []string, sort Sorter) []item {
 
 		for _, entry := range group {
 			result = append(result, item{nodes: entry.nodes, names: append([]string{first}, entry.names...)})
-		}
-	}
-
-	return result
-}
-
-// permutation returns keys in the order of sorted, a sorter's answer: the keys it
-// names, once each, then those it left out, as written.
-func permutation(keys, sorted []string) []string {
-	result := make([]string, 0, len(keys))
-	placed := map[string]bool{}
-
-	for _, key := range sorted {
-		if slices.Contains(keys, key) && !placed[key] {
-			result = append(result, key)
-			placed[key] = true
-		}
-	}
-
-	for _, key := range keys {
-		if !placed[key] {
-			result = append(result, key)
 		}
 	}
 

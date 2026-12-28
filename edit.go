@@ -129,7 +129,7 @@ func (p Path) parent() Path {
 // keeps its key, its comments and its place: only its value's bytes change. A new
 // key-value goes in its table: the table's section, the run of dotted keys that
 // defines it, or the inline table that holds it, after the last of its key-values,
-// or where the schema [WithSchema] gives orders it; a table known only through the
+// or where the order [WithOrder] gives puts it; a table known only through the
 // headers of tables under it gets a header of its own, before them. A table value
 // is written as an inline table. A table written as sections is not a value to set:
 // [Document.SetTable] replaces it.
@@ -151,9 +151,9 @@ func (d *Document) Set(path Path, value any, opts ...Option) error {
 // SetTable writes value, a table, at path as a section: a header of its own and
 // its members as key-values, tables among them inline. A table at path is replaced:
 // its own section in its place, everything else defining it removed. A new section
-// goes after the sections of its parent table, or where the schema orders it among
-// its siblings; at the end of the document when its parent has none. path may end
-// with an index, an array of tables' element, to replace that element.
+// goes after the sections of its parent table, or where the order [WithOrder] gives
+// puts it among its siblings; at the end of the document when its parent has none.
+// path may end with an index, an array of tables' element, to replace that element.
 func (d *Document) SetTable(path Path, value any, opts ...Option) error {
 	return d.edit(path, opts, func(change *editing) error {
 		node, read, err := change.rendered(value)
@@ -240,7 +240,10 @@ type editing struct {
 	index    *edit.Document
 	before   map[string]any
 	expected map[string]any
-	schema   *Schema
+	asked    options
+	// sort is the order asked for the keys of expected: nil when none is, and
+	// until expected is known.
+	sort order.Sorter
 }
 
 // edit runs an edit and holds it to its meaning: the document after must parse and
@@ -264,7 +267,7 @@ func (d *Document) edit(path Path, opts []Option, run func(*editing) error) erro
 		root:   root,
 		index:  edit.New(src, root),
 		before: before,
-		schema: chosen(opts).schema,
+		asked:  chosen(opts),
 	}
 
 	if err := run(change); err != nil {
@@ -322,6 +325,11 @@ func (e *editing) expect(path Path, value any) error {
 
 	e.expected = expected
 
+	if e.asked.order != nil {
+		// The copy is the caller's to change: expected is what the edit is held to.
+		e.sort = order.Held(e.asked.order(cloneTable(expected)))
+	}
+
 	return nil
 }
 
@@ -352,16 +360,6 @@ func (e *editing) splice(splices []edit.Splice) {
 
 	e.root = root
 	e.index = edit.New(e.src, root)
-}
-
-// sorter returns the order of keys the schema gives the document as it will be, or
-// nil.
-func (e *editing) sorter() order.Sorter {
-	if e.schema.none() {
-		return nil
-	}
-
-	return e.schema.compiled.Sorter(schemaInstance(e.expected))
 }
 
 // set writes node, a rendered value, at path as a key-value.
@@ -425,7 +423,7 @@ func (e *editing) insert(path Path, node *syntax.Node) error {
 		key := append(slices.Clone(container.Prefix), rest.keys()...)
 		member := format.Names(key) + " = " + format.ValueAt(e.ordered(path.names(), node), 0, 0)
 		before := edit.InlineBefore(container.Collection, container.Prefix, key[len(container.Prefix)], tableNames,
-			e.sorter())
+			e.sort)
 		e.splice(e.index.AddElement(container.Collection, member, before))
 
 		return nil
@@ -442,7 +440,7 @@ func (e *editing) insert(path Path, node *syntax.Node) error {
 
 	key := append(slices.Clone(container.Prefix), rest.keys()...)
 	e.splice([]edit.Splice{e.index.AddPair(container.Section, container.Prefix, key[len(container.Prefix)],
-		e.pairText(key, path.names(), node), e.sorter())})
+		e.pairText(key, path.names(), node), e.sort)})
 
 	return nil
 }
@@ -510,7 +508,7 @@ func (e *editing) addSection(path Path, text string) error {
 	}
 
 	e.splice(
-		[]edit.Splice{e.index.AddSection(append(slices.Clone(parent), path.names()[len(parent)]), text, e.sorter())},
+		[]edit.Splice{e.index.AddSection(append(slices.Clone(parent), path.names()[len(parent)]), text, e.sort)},
 	)
 
 	return nil
@@ -552,9 +550,9 @@ func (e *editing) append(path Path, index int, node *syntax.Node, read any, foun
 }
 
 // ordered returns node, the value at path, with the keys of its tables in the
-// schema's order, if there is a schema.
+// order asked for, if one is.
 func (e *editing) ordered(path []string, node *syntax.Node) *syntax.Node {
-	sort := e.sorter()
+	sort := e.sort
 	if sort == nil {
 		return node
 	}
