@@ -1,4 +1,4 @@
-package toml_test
+package schema_test
 
 import (
 	"errors"
@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"go.farcloser.world/toml"
+	"go.farcloser.world/toml/schema"
 )
 
-// TestLoadSchemaRefusesAReferenceToAnotherHost holds LoadSchema to refusing a file
+// TestLoadRefusesAReferenceToAnotherHost holds Load to refusing a file
 // URL that names a host, where it read the path on this machine and dropped the
 // host.
-func TestLoadSchemaRefusesAReferenceToAnotherHost(t *testing.T) {
+func TestLoadRefusesAReferenceToAnotherHost(t *testing.T) {
 	t.Parallel()
 
 	references := map[string]string{
@@ -28,18 +29,18 @@ func TestLoadSchemaRefusesAReferenceToAnotherHost(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := toml.LoadSchema(writeSchema(t, `{"$ref": "`+reference+`"}`))
-			if !errors.Is(err, toml.ErrSchema) {
-				t.Fatalf("LoadSchema = %v, want an error wrapping ErrSchema", err)
+			_, err := schema.Load(writeSchema(t, `{"$ref": "`+reference+`"}`))
+			if !errors.Is(err, schema.ErrInvalid) {
+				t.Fatalf("Load = %v, want an error wrapping ErrInvalid", err)
 			}
 		})
 	}
 }
 
-// TestLoadSchemaRefusesAPathOnAnotherHost holds LoadSchema, on Windows, to refusing
+// TestLoadRefusesAPathOnAnotherHost holds Load, on Windows, to refusing
 // a path that names a host, before anything is opened: opening it is
 // what connects.
-func TestLoadSchemaRefusesAPathOnAnotherHost(t *testing.T) {
+func TestLoadRefusesAPathOnAnotherHost(t *testing.T) {
 	t.Parallel()
 
 	if runtime.GOOS != "windows" {
@@ -55,8 +56,8 @@ func TestLoadSchemaRefusesAPathOnAnotherHost(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			if _, err := toml.LoadSchema(path); !errors.Is(err, toml.ErrSchema) {
-				t.Fatalf("LoadSchema(%s) = %v, want an error wrapping ErrSchema", path, err)
+			if _, err := schema.Load(path); !errors.Is(err, schema.ErrInvalid) {
+				t.Fatalf("Load(%s) = %v, want an error wrapping ErrInvalid", path, err)
 			}
 		})
 	}
@@ -78,19 +79,19 @@ func TestLoadSchemaRefusesAPathOnAnotherHost(t *testing.T) {
 		t.Run("a reference to "+name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := toml.LoadSchema(writeSchema(t, `{"$ref": "`+reference+`"}`))
-			if !errors.Is(err, toml.ErrSchema) {
-				t.Fatalf("LoadSchema = %v, want an error wrapping ErrSchema", err)
+			_, err := schema.Load(writeSchema(t, `{"$ref": "`+reference+`"}`))
+			if !errors.Is(err, schema.ErrInvalid) {
+				t.Fatalf("Load = %v, want an error wrapping ErrInvalid", err)
 			}
 		})
 	}
 }
 
-// TestLoadSchemaReadsAPathWithEitherSeparator holds LoadSchema to reading a
+// TestLoadReadsAPathWithEitherSeparator holds Load to reading a
 // schema named by its absolute path with slashes, which is how a path is
 // written on every system and how one may be on Windows, where a slash after
 // the drive letter read as a URL of the scheme that letter is.
-func TestLoadSchemaReadsAPathWithEitherSeparator(t *testing.T) {
+func TestLoadReadsAPathWithEitherSeparator(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -111,27 +112,27 @@ func TestLoadSchemaReadsAPathWithEitherSeparator(t *testing.T) {
 
 	for _, name := range []string{"schema.json", "other.json"} {
 		for _, path := range []string{filepath.Join(dir, name), filepath.ToSlash(filepath.Join(dir, name))} {
-			schema, err := toml.LoadSchema(path)
+			loaded, err := schema.Load(path)
 			if err != nil {
-				t.Errorf("LoadSchema(%s) = %v, want the schema", path, err)
+				t.Errorf("Load(%s) = %v, want the schema", path, err)
 
 				continue
 			}
 
 			// The file wanted was read, by itself or as the one referred to.
-			if err := doc.Validate(schema); !errors.Is(err, toml.ErrViolation) {
-				t.Errorf("under LoadSchema(%s), Validate = %v, want a violation: no name", path, err)
+			if err := loaded.Validate(doc); !errors.Is(err, schema.ErrViolation) {
+				t.Errorf("under Load(%s), Validate = %v, want a violation: no name", path, err)
 			}
 		}
 	}
 }
 
-// TestLoadSchemaReadsARelativePath holds LoadSchema to reading a schema named
+// TestLoadReadsARelativePath holds Load to reading a schema named
 // relative to the working directory, and the file it refers to beside it, on
 // every system: where only a path on a drive letter is read, a relative one names
 // no drive until it is made absolute. It runs alone: the working directory it
 // changes is every test's.
-func TestLoadSchemaReadsARelativePath(t *testing.T) {
+func TestLoadReadsARelativePath(t *testing.T) {
 	dir := t.TempDir()
 	nested := filepath.Join(dir, "nested")
 
@@ -166,16 +167,16 @@ func TestLoadSchemaReadsARelativePath(t *testing.T) {
 		"nested/schema.json",
 		"with a space.json",
 	} {
-		schema, err := toml.LoadSchema(path)
+		loaded, err := schema.Load(path)
 		if err != nil {
-			t.Errorf("LoadSchema(%s) = %v, want the schema", path, err)
+			t.Errorf("Load(%s) = %v, want the schema", path, err)
 
 			continue
 		}
 
 		// The file referred to was read: it is the one that wants a name.
-		if err := doc.Validate(schema); !errors.Is(err, toml.ErrViolation) {
-			t.Errorf("under LoadSchema(%s), Validate = %v, want a violation: no name", path, err)
+		if err := loaded.Validate(doc); !errors.Is(err, schema.ErrViolation) {
+			t.Errorf("under Load(%s), Validate = %v, want a violation: no name", path, err)
 		}
 	}
 }

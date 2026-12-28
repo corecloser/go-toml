@@ -14,6 +14,7 @@ import (
 	tomltest "github.com/toml-lang/toml-test/v2"
 
 	"go.farcloser.world/toml"
+	"go.farcloser.world/toml/schema"
 )
 
 // seed adds every TOML case of toml-test to the corpus.
@@ -62,15 +63,15 @@ func FuzzParse(f *testing.F) {
 
 // fuzzSchema orders every table's keys, descending, and wants every value a table:
 // it reorders what is written in order, and every other value breaks it.
-func fuzzSchema(f *testing.F) *toml.Schema {
+func fuzzSchema(f *testing.F) *schema.Schema {
 	f.Helper()
 
-	schema, err := toml.LoadSchema(filepath.Join("testdata", "fuzz.schema.json"))
+	loaded, err := schema.Load(filepath.Join("testdata", "fuzz.schema.json"))
 	if err != nil {
-		f.Fatalf("LoadSchema: %v", err)
+		f.Fatalf("Load: %v", err)
 	}
 
-	return schema
+	return loaded
 }
 
 // FuzzFormat holds Format, on every document go-toml accepts, with and without a
@@ -79,7 +80,7 @@ func fuzzSchema(f *testing.F) *toml.Schema {
 func FuzzFormat(f *testing.F) {
 	seed(f)
 
-	schema := fuzzSchema(f)
+	against := fuzzSchema(f)
 
 	f.Fuzz(func(t *testing.T, input []byte) {
 		doc, err := toml.Parse(input)
@@ -87,7 +88,7 @@ func FuzzFormat(f *testing.F) {
 			return
 		}
 
-		for _, opts := range [][]toml.Option{nil, {toml.WithSchema(schema)}} {
+		for _, opts := range [][]toml.Option{nil, {toml.WithOrder(against.Order)}} {
 			once, err := doc.Format(opts...)
 			if err != nil {
 				t.Fatalf("Format(%q) with %d options: %v", input, len(opts), err)
@@ -115,7 +116,7 @@ func FuzzFormat(f *testing.F) {
 func FuzzValidate(f *testing.F) {
 	seed(f)
 
-	schema := fuzzSchema(f)
+	against := fuzzSchema(f)
 
 	f.Fuzz(func(t *testing.T, input []byte) {
 		doc, err := toml.Parse(input)
@@ -123,12 +124,12 @@ func FuzzValidate(f *testing.F) {
 			return
 		}
 
-		err = doc.Validate(schema)
+		err = against.Validate(doc)
 		if err == nil {
 			return
 		}
 
-		violations, ok := errors.AsType[toml.Violations](err)
+		violations, ok := errors.AsType[schema.Violations](err)
 		if !ok {
 			t.Fatalf("Validate(%q) = %v, want violations", input, err)
 		}

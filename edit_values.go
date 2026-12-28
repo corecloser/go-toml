@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-
-	"go.farcloser.world/toml/internal/schema"
 )
 
 // The meaning of an edit: what the document, decoded, holds after it. Each edit is
@@ -243,8 +241,4 @@ func clone(value any) any {
 	default:
 		return value
 	}
-}
-
-func schemaInstance(doc map[string]any) any {
-	return schema.Instance(doc)
 }

@@ -7,22 +7,21 @@ import (
 	"go.farcloser.world/toml"
 )
 
-// ordering is a schema that orders the root's keys b, then a, and wants a an
-// integer.
-const ordering = `{
-	"type": "object",
-	"x-tombi-table-keys-order": "schema",
-	"properties": {"b": {}, "a": {"type": "integer"}}
-}`
+// bThenA orders the root's keys b, then a, any other after them as written.
+func bThenA(map[string]any) func(table, keys []string) []string {
+	return func(table, keys []string) []string {
+		if len(table) > 0 {
+			return keys
+		}
+
+		return first(keys, "b", "a")
+	}
+}
 
 // TestTheZeroDocumentIsTheEmptyDocument holds every method of a Document that was
 // never parsed to what it does on the document Parse makes of no input.
 func TestTheZeroDocumentIsTheEmptyDocument(t *testing.T) {
 	t.Parallel()
-
-	schema := loadSchema(t, ordering)
-
-	wanting := loadSchema(t, `{"type": "object", "required": ["a"]}`)
 
 	documents := map[string]func() *toml.Document{
 		"zero":   func() *toml.Document { return &toml.Document{} },
@@ -48,15 +47,7 @@ func TestTheZeroDocumentIsTheEmptyDocument(t *testing.T) {
 				t.Errorf("Decode = %v, read %v, want nothing read", failure, read)
 			}
 
-			if failure := doc.Validate(schema); failure != nil {
-				t.Errorf("Validate = %v", failure)
-			}
-
-			if failure := doc.Validate(wanting); !errors.Is(failure, toml.ErrViolation) {
-				t.Errorf("Validate against a schema that wants a key = %v, want a violation", failure)
-			}
-
-			for _, opts := range [][]toml.Option{nil, {toml.WithSchema(schema)}} {
+			for _, opts := range [][]toml.Option{nil, {toml.WithOrder(bThenA)}} {
 				if got, failure := doc.Format(opts...); failure != nil || len(got) != 0 {
 					t.Errorf("Format = %q, %v, want nothing", got, failure)
 				}
@@ -97,59 +88,37 @@ func TestTheZeroDocumentIsTheEmptyDocument(t *testing.T) {
 	}
 }
 
-// TestNoSchemaOrdersNothingAndValidatesNothing holds a nil schema and a zero one to
-// ordering nothing wherever an option takes one, and Validate to refusing them: a
-// document nothing checked is not one found valid.
-func TestNoSchemaOrdersNothingAndValidatesNothing(t *testing.T) {
+// TestNoOrderOrdersNothing holds a nil order to ordering nothing wherever an option
+// takes one.
+func TestNoOrderOrdersNothing(t *testing.T) {
 	t.Parallel()
 
-	const source = "a = \"not an integer\"\nb = 1\n"
+	const source = "a = \"written first\"\nb = 1\n"
 
-	schema := loadSchema(t, ordering)
-
-	// The schema is one that does something: none must not.
-	if failure := parse(t, []byte(source)).Validate(schema); !errors.Is(failure, toml.ErrViolation) {
-		t.Fatalf("Validate against the schema = %v, want a violation", failure)
+	// The order is one that does something: none must not.
+	if got, failure := parse(t, []byte(source)).Format(toml.WithOrder(bThenA)); failure != nil ||
+		string(got) != "b = 1\na = \"written first\"\n" {
+		t.Fatalf("Format with the order = %q, %v, want b before a", got, failure)
 	}
 
-	if got, failure := parse(t, []byte(source)).Format(toml.WithSchema(schema)); failure != nil ||
-		string(got) != "b = 1\na = \"not an integer\"\n" {
-		t.Fatalf("Format with the schema = %q, %v, want b before a", got, failure)
+	doc := parse(t, []byte(source))
+
+	if got, failure := doc.Format(toml.WithOrder(nil)); failure != nil || string(got) != source {
+		t.Errorf("Format = %q, %v, want the keys as written", got, failure)
 	}
 
-	none := map[string]*toml.Schema{"nil": nil, "zero": {}}
+	// The last order given is the one taken, none included.
+	if got, failure := doc.Format(toml.WithOrder(bThenA), toml.WithOrder(nil)); failure != nil ||
+		string(got) != source {
+		t.Errorf("Format, none after an order = %q, %v, want the keys as written", got, failure)
+	}
 
-	for name, absent := range none {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	if failure := doc.Set(toml.Key("0"), 1, toml.WithOrder(nil)); failure != nil {
+		t.Fatalf("Set = %v", failure)
+	}
 
-			doc := parse(t, []byte(source))
-
-			for held, checked := range map[string]*toml.Document{"the document": doc, "the zero Document": {}} {
-				failure := checked.Validate(absent)
-				if !errors.Is(failure, toml.ErrSchema) || errors.Is(failure, toml.ErrViolation) {
-					t.Errorf("Validate of %s = %v, want an error wrapping ErrSchema and no violation", held, failure)
-				}
-			}
-
-			if got, failure := doc.Format(toml.WithSchema(absent)); failure != nil || string(got) != source {
-				t.Errorf("Format = %q, %v, want the keys as written", got, failure)
-			}
-
-			// The last schema given is the one taken, none included.
-			if got, failure := doc.Format(toml.WithSchema(schema), toml.WithSchema(absent)); failure != nil ||
-				string(got) != source {
-				t.Errorf("Format, none after a schema = %q, %v, want the keys as written", got, failure)
-			}
-
-			if failure := doc.Set(toml.Key("0"), 1, toml.WithSchema(absent)); failure != nil {
-				t.Fatalf("Set = %v", failure)
-			}
-
-			if got, want := string(doc.Bytes()), source+"0 = 1\n"; got != want {
-				t.Errorf("Set wrote %q, want %q", got, want)
-			}
-		})
+	if got, want := string(doc.Bytes()), source+"0 = 1\n"; got != want {
+		t.Errorf("Set wrote %q, want %q", got, want)
 	}
 }
 
@@ -159,8 +128,6 @@ func TestANilOptionChangesNothing(t *testing.T) {
 	t.Parallel()
 
 	const source = "a = 2\nc = 3\n"
-
-	schema := loadSchema(t, ordering)
 
 	doc := parse(t, []byte(source))
 
@@ -194,7 +161,7 @@ func TestANilOptionChangesNothing(t *testing.T) {
 
 			doc := parse(t, []byte(source))
 
-			if failure := tc.edit(doc, nil, toml.WithSchema(schema)); failure != nil {
+			if failure := tc.edit(doc, nil, toml.WithOrder(bThenA)); failure != nil {
 				t.Fatalf("%s = %v", name, failure)
 			}
 

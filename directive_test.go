@@ -7,17 +7,13 @@ import (
 	"go.farcloser.world/toml"
 )
 
-// ascending is a schema that sorts every table's keys, so that an edit under it
-// writes "a" above what the document has.
-const ascending = `{"x-tombi-table-keys-order": "ascending"}`
-
 // TestAnEditWritesBelowTheSchemaDirective holds each edit that writes or removes
 // what is next to the directive to leaving it where it is: the directive is the
 // document's, and no key's or table's comment.
 func TestAnEditWritesBelowTheSchemaDirective(t *testing.T) {
 	t.Parallel()
 
-	sorted := loadSchema(t, ascending)
+	sorted := toml.WithOrder(ascending)
 
 	runEdits(t, []editCase{
 		{
@@ -51,36 +47,36 @@ func TestAnEditWritesBelowTheSchemaDirective(t *testing.T) {
 			want:   "#:schema a.json\na = 1",
 		},
 		{
-			name:   "a key the schema sorts first",
+			name:   "a key the order puts first",
 			source: "#:schema a.json\nb = 1\n",
-			edit:   func(d *toml.Document) error { return d.Set(toml.Key("a"), 1, toml.WithSchema(sorted)) },
+			edit:   func(d *toml.Document) error { return d.Set(toml.Key("a"), 1, sorted) },
 			want:   "#:schema a.json\na = 1\nb = 1\n",
 		},
 		{
-			name:   "a key the schema sorts first, above a key with a comment",
+			name:   "a key the order puts first, above a key with a comment",
 			source: "#:schema a.json\n# about b\nb = 1\n",
-			edit:   func(d *toml.Document) error { return d.Set(toml.Key("a"), 1, toml.WithSchema(sorted)) },
+			edit:   func(d *toml.Document) error { return d.Set(toml.Key("a"), 1, sorted) },
 			want:   "#:schema a.json\na = 1\n# about b\nb = 1\n",
 		},
 		{
-			name:   "an array the schema sorts first",
+			name:   "an array the order puts first",
 			source: "#:schema a.json\nb = 1\n",
-			edit:   func(d *toml.Document) error { return d.Append(toml.Key("a"), 1, toml.WithSchema(sorted)) },
+			edit:   func(d *toml.Document) error { return d.Append(toml.Key("a"), 1, sorted) },
 			want:   "#:schema a.json\na = [1]\nb = 1\n",
 		},
 		{
-			name:   "a table the schema sorts first",
+			name:   "a table the order puts first",
 			source: "#:schema a.json\n[t]\nk = 1\n",
 			edit: func(d *toml.Document) error {
-				return d.SetTable(toml.Key("a"), map[string]any{"v": 1}, toml.WithSchema(sorted))
+				return d.SetTable(toml.Key("a"), map[string]any{"v": 1}, sorted)
 			},
 			want: "#:schema a.json\n\n[a]\nv = 1\n\n[t]\nk = 1\n",
 		},
 		{
-			name:   "an array of tables the schema sorts first",
+			name:   "an array of tables the order puts first",
 			source: "#:schema a.json\n[t]\nk = 1\n",
 			edit: func(d *toml.Document) error {
-				return d.Append(toml.Key("a"), map[string]any{"v": 1}, toml.WithSchema(sorted))
+				return d.Append(toml.Key("a"), map[string]any{"v": 1}, sorted)
 			},
 			want: "#:schema a.json\n\n[[a]]\nv = 1\n\n[t]\nk = 1\n",
 		},
@@ -129,28 +125,78 @@ func TestAnEditWritesBelowTheSchemaDirective(t *testing.T) {
 	})
 }
 
+// TestSchemaDirective holds the directive to the document's first line that is not
+// blank, wherever on it, and to its exact spelling.
+func TestSchemaDirective(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"#:schema ./a.json\n":               "./a.json",
+		"#:schema  a b.json  \n":            "a b.json",
+		"#:schema\n":                        "",
+		"#:schemata a.json\n":               "",
+		"a = 1\n#:schema a.json\n":          "",
+		" #:schema a.json\n":                "a.json",
+		"\n#:schema a.json\n":               "a.json",
+		"\n \t\n\t #:schema a.json":         "a.json",
+		"\r\n#:schema a.json\r\n":           "a.json",
+		"# a banner\n#:schema a.json\n":     "",
+		"\n# a banner\n\n#:schema a.json\n": "",
+		"[t]\n#:schema a.json\n":            "",
+		"\n":                                "",
+		"":                                  "",
+	}
+
+	for source, want := range cases {
+		doc, err := toml.Parse([]byte(source))
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", source, err)
+		}
+
+		if got, ok := doc.SchemaDirective(); got != want || ok != (want != "") {
+			t.Errorf("SchemaDirective of %q = %q, %t, want %q", source, got, ok, want)
+		}
+
+		// Formatting neither makes a directive of a line that was none, nor
+		// unmakes one.
+		formatted, err := doc.Format()
+		if err != nil {
+			t.Fatalf("Format(%q): %v", source, err)
+		}
+
+		again, err := toml.Parse(formatted)
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", formatted, err)
+		}
+
+		if got, _ := again.SchemaDirective(); got != want {
+			t.Errorf("SchemaDirective of %q formatted, %q, = %q, want %q", source, formatted, got, want)
+		}
+	}
+}
+
 // TestNoEditDisplacesTheSchemaDirective holds every edit, of every shape of
 // document that has a directive, to leaving the document's lines down to the
 // directive's as they were: the schema it names is still named, on the same line.
 func TestNoEditDisplacesTheSchemaDirective(t *testing.T) {
 	t.Parallel()
 
-	sorted := loadSchema(t, ascending)
+	sorted := toml.WithOrder(ascending)
 	table := map[string]any{"v": 1}
 
 	edits := map[string]func(*toml.Document) error{
 		"set a key":                 func(d *toml.Document) error { return d.Set(toml.Key("a"), 1) },
-		"set a key, sorted":         func(d *toml.Document) error { return d.Set(toml.Key("a"), 1, toml.WithSchema(sorted)) },
+		"set a key, sorted":         func(d *toml.Document) error { return d.Set(toml.Key("a"), 1, sorted) },
 		"set the first key":         func(d *toml.Document) error { return d.Set(toml.Key("b"), 2) },
 		"set a dotted key":          func(d *toml.Document) error { return d.Set(toml.Key("a", "y"), 1) },
-		"set a dotted key, sorted":  func(d *toml.Document) error { return d.Set(toml.Key("a", "y"), 1, toml.WithSchema(sorted)) },
+		"set a dotted key, sorted":  func(d *toml.Document) error { return d.Set(toml.Key("a", "y"), 1, sorted) },
 		"set a table":               func(d *toml.Document) error { return d.SetTable(toml.Key("a"), table) },
-		"set a table, sorted":       func(d *toml.Document) error { return d.SetTable(toml.Key("a"), table, toml.WithSchema(sorted)) },
+		"set a table, sorted":       func(d *toml.Document) error { return d.SetTable(toml.Key("a"), table, sorted) },
 		"set the first table":       func(d *toml.Document) error { return d.SetTable(toml.Key("t"), table) },
 		"append a value":            func(d *toml.Document) error { return d.Append(toml.Key("a"), 1) },
-		"append a value, sorted":    func(d *toml.Document) error { return d.Append(toml.Key("a"), 1, toml.WithSchema(sorted)) },
+		"append a value, sorted":    func(d *toml.Document) error { return d.Append(toml.Key("a"), 1, sorted) },
 		"append a table":            func(d *toml.Document) error { return d.Append(toml.Key("a"), table) },
-		"append a table, sorted":    func(d *toml.Document) error { return d.Append(toml.Key("a"), table, toml.WithSchema(sorted)) },
+		"append a table, sorted":    func(d *toml.Document) error { return d.Append(toml.Key("a"), table, sorted) },
 		"append to the first array": func(d *toml.Document) error { return d.Append(toml.Key("list"), map[string]any{"n": 2}) },
 		"delete the first key":      func(d *toml.Document) error { return d.Delete(toml.Key("b")) },
 		"delete the first table":    func(d *toml.Document) error { return d.Delete(toml.Key("t")) },

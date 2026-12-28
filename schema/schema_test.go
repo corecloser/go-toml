@@ -1,4 +1,4 @@
-package toml_test
+package schema_test
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"go.farcloser.world/toml"
+	"go.farcloser.world/toml/schema"
 )
 
 // TestOrderGolden holds key ordering to an input and the output it must give, in
@@ -31,9 +32,9 @@ func TestOrderGolden(t *testing.T) {
 		t.Run(filepath.Base(base), func(t *testing.T) {
 			t.Parallel()
 
-			schema, err := toml.LoadSchema(schemaPath)
+			loaded, err := schema.Load(schemaPath)
 			if err != nil {
-				t.Fatalf("LoadSchema: %v", err)
+				t.Fatalf("Load: %v", err)
 			}
 
 			source, err := os.ReadFile(base + ".toml")
@@ -51,11 +52,11 @@ func TestOrderGolden(t *testing.T) {
 				t.Fatalf("Parse: %v", err)
 			}
 
-			if err := doc.Validate(schema); err != nil {
+			if err := loaded.Validate(doc); err != nil {
 				t.Fatalf("Validate: %v", err)
 			}
 
-			if got := formatted(t, source, toml.WithSchema(schema)); !bytes.Equal(got, want) {
+			if got := formatted(t, source, toml.WithOrder(loaded.Order)); !bytes.Equal(got, want) {
 				t.Fatalf("Format:\n%s\nwant:\n%s", got, want)
 			}
 		})
@@ -74,15 +75,47 @@ func writeSchema(t *testing.T, content string) string {
 	return path
 }
 
-func loadSchema(t *testing.T, content string) *toml.Schema {
+func loadSchema(t *testing.T, content string) *schema.Schema {
 	t.Helper()
 
-	schema, err := toml.LoadSchema(writeSchema(t, content))
+	loaded, err := schema.Load(writeSchema(t, content))
 	if err != nil {
-		t.Fatalf("LoadSchema: %v", err)
+		t.Fatalf("Load: %v", err)
 	}
 
-	return schema
+	return loaded
+}
+
+func parse(t *testing.T, source []byte) *toml.Document {
+	t.Helper()
+
+	doc, err := toml.Parse(source)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	return doc
+}
+
+// formatted parses input, formats it, and checks the result is a fixed point.
+func formatted(t *testing.T, input []byte, opts ...toml.Option) []byte {
+	t.Helper()
+
+	once, err := parse(t, input).Format(opts...)
+	if err != nil {
+		t.Fatalf("Format: %v\ninput:\n%s", err, input)
+	}
+
+	twice, err := parse(t, once).Format(opts...)
+	if err != nil {
+		t.Fatalf("Format of the formatted document: %v", err)
+	}
+
+	if !bytes.Equal(once, twice) {
+		t.Fatalf("Format is not idempotent:\nonce:\n%s\ntwice:\n%s", once, twice)
+	}
+
+	return once
 }
 
 // violation is what a test expects of one: where, and a part of its message.
@@ -99,7 +132,7 @@ type violation struct {
 func TestValidate(t *testing.T) {
 	t.Parallel()
 
-	schema := loadSchema(t, `{
+	loaded := loadSchema(t, `{
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
 		"required": ["name"],
@@ -212,7 +245,7 @@ func TestValidate(t *testing.T) {
 				t.Fatalf("Parse: %v", err)
 			}
 
-			err = doc.Validate(schema)
+			err = loaded.Validate(doc)
 			if test.want == nil {
 				if err != nil {
 					t.Fatalf("Validate = %v, want nil", err)
@@ -221,8 +254,8 @@ func TestValidate(t *testing.T) {
 				return
 			}
 
-			violations, ok := errors.AsType[toml.Violations](err)
-			if !ok || !errors.Is(err, toml.ErrViolation) {
+			violations, ok := errors.AsType[schema.Violations](err)
+			if !ok || !errors.Is(err, schema.ErrViolation) {
 				t.Fatalf("Validate = %v, want violations", err)
 			}
 
@@ -242,9 +275,9 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// TestLoadSchemaRefuses holds LoadSchema to errors that say what is wrong, and to
+// TestLoadRefuses holds Load to errors that say what is wrong, and to
 // never fetching a schema.
-func TestLoadSchemaRefuses(t *testing.T) {
+func TestLoadRefuses(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]string{
@@ -263,8 +296,8 @@ func TestLoadSchemaRefuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			if _, err := toml.LoadSchema(writeSchema(t, content)); !errors.Is(err, toml.ErrSchema) {
-				t.Fatalf("LoadSchema = %v, want an error wrapping ErrSchema", err)
+			if _, err := schema.Load(writeSchema(t, content)); !errors.Is(err, schema.ErrInvalid) {
+				t.Fatalf("Load = %v, want an error wrapping ErrInvalid", err)
 			}
 		})
 	}
@@ -272,70 +305,20 @@ func TestLoadSchemaRefuses(t *testing.T) {
 	t.Run("a missing file", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := toml.LoadSchema(filepath.Join(t.TempDir(), "absent.json"))
-		if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, toml.ErrSchema) {
-			t.Fatalf("LoadSchema = %v, want the error reading the file", err)
+		_, err := schema.Load(filepath.Join(t.TempDir(), "absent.json"))
+		if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, schema.ErrInvalid) {
+			t.Fatalf("Load = %v, want the error reading the file", err)
 		}
 	})
 
 	t.Run("a missing referenced file", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := toml.LoadSchema(writeSchema(t, `{"$ref": "absent.json"}`))
+		_, err := schema.Load(writeSchema(t, `{"$ref": "absent.json"}`))
 		if !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("LoadSchema = %v, want the error reading the file", err)
+			t.Fatalf("Load = %v, want the error reading the file", err)
 		}
 	})
-}
-
-// TestSchemaDirective holds the directive to the document's first line that is not
-// blank, wherever on it, and to its exact spelling.
-func TestSchemaDirective(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]string{
-		"#:schema ./a.json\n":               "./a.json",
-		"#:schema  a b.json  \n":            "a b.json",
-		"#:schema\n":                        "",
-		"#:schemata a.json\n":               "",
-		"a = 1\n#:schema a.json\n":          "",
-		" #:schema a.json\n":                "a.json",
-		"\n#:schema a.json\n":               "a.json",
-		"\n \t\n\t #:schema a.json":         "a.json",
-		"\r\n#:schema a.json\r\n":           "a.json",
-		"# a banner\n#:schema a.json\n":     "",
-		"\n# a banner\n\n#:schema a.json\n": "",
-		"[t]\n#:schema a.json\n":            "",
-		"\n":                                "",
-		"":                                  "",
-	}
-
-	for source, want := range cases {
-		doc, err := toml.Parse([]byte(source))
-		if err != nil {
-			t.Fatalf("Parse(%q): %v", source, err)
-		}
-
-		if got, ok := doc.SchemaDirective(); got != want || ok != (want != "") {
-			t.Errorf("SchemaDirective of %q = %q, %t, want %q", source, got, ok, want)
-		}
-
-		// Formatting neither makes a directive of a line that was none, nor
-		// unmakes one.
-		formatted, err := doc.Format()
-		if err != nil {
-			t.Fatalf("Format(%q): %v", source, err)
-		}
-
-		again, err := toml.Parse(formatted)
-		if err != nil {
-			t.Fatalf("Parse(%q): %v", formatted, err)
-		}
-
-		if got, _ := again.SchemaDirective(); got != want {
-			t.Errorf("SchemaDirective of %q formatted, %q, = %q, want %q", source, formatted, got, want)
-		}
-	}
 }
 
 // TestNanAndInfUnderASchema holds nan and inf, which are no JSON numbers, to what
@@ -379,13 +362,13 @@ func TestNanAndInfUnderASchema(t *testing.T) {
 		}
 
 		for _, content := range accepting {
-			if err := doc.Validate(loadSchema(t, content)); err != nil {
+			if err := loadSchema(t, content).Validate(doc); err != nil {
 				t.Errorf("x = %s under %s: Validate = %v, want nil", value, content, err)
 			}
 		}
 
 		for _, content := range applying {
-			violations, ok := errors.AsType[toml.Violations](doc.Validate(loadSchema(t, content)))
+			violations, ok := errors.AsType[schema.Violations](loadSchema(t, content).Validate(doc))
 			if !ok || len(violations) != 1 || strings.Join(violations[0].Key, ".") != "x" {
 				t.Errorf("x = %s under %s: Validate = %v, want one violation at x", value, content, violations)
 			}
@@ -399,7 +382,7 @@ func TestNanAndInfUnderASchema(t *testing.T) {
 func TestValidatePlacesAValueWhereItIsFirstDefined(t *testing.T) {
 	t.Parallel()
 
-	schema := loadSchema(t, `{
+	loaded := loadSchema(t, `{
 		"properties": {
 			"a": {"required": ["x"], "properties": {"b": {"type": "string"}}},
 			"a:b": {"type": "string"},
@@ -413,7 +396,7 @@ func TestValidatePlacesAValueWhereItIsFirstDefined(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 
-	violations, ok := errors.AsType[toml.Violations](doc.Validate(schema))
+	violations, ok := errors.AsType[schema.Violations](loaded.Validate(doc))
 	if !ok {
 		t.Fatal("Validate gave no violations")
 	}

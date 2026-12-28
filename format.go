@@ -10,59 +10,27 @@ import (
 	"go.farcloser.world/toml/internal/order"
 )
 
-// Option changes what [Document.Format], [Document.Set], [Document.SetTable] and
-// [Document.Append] do. A nil Option changes nothing.
-type Option func(*options)
-
-type options struct {
-	schema *Schema
-}
-
-// chosen returns what opts ask for.
-func chosen(opts []Option) options {
-	var asked options
-
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&asked)
-		}
-	}
-
-	return asked
-}
-
-// WithSchema orders each table's keys by the schema's x-tombi-table-keys-order
-// annotations: declared keys in the order the annotation gives, any other after them
-// in the order written. Keys move with the comments on the lines directly above them
-// and the one trailing them, within the lines between two blank lines, never past a
-// table header; elements of arrays, and of arrays of tables, keep their order. A
-// table no annotation covers keeps its keys as written. A nil schema is none, as is
-// the zero [Schema]: every table keeps its keys as written.
-func WithSchema(s *Schema) Option {
-	return func(o *options) {
-		o.schema = s
-	}
-}
-
 // Format returns the document in the canonical layout: one space around "=", no
 // indentation outside collections, one blank line before each table, runs of blank
 // lines collapsed, arrays and inline tables on one line when they hold no comment,
 // have no comma after their last element and fit in 100 columns, otherwise one
 // element per line with a trailing comma,
 // comments kept where they were, keys unquoted where TOML allows, values spelled as
-// they were; keys in the order written, unless [WithSchema] orders them. The result
+// they were; keys in the order written, unless [WithOrder] orders them. The result
 // is checked to mean what the document means; one that does not is an [ErrInternal]
 // error, never returned.
 func (d *Document) Format(opts ...Option) ([]byte, error) {
 	root := d.tree()
 
-	if asked := chosen(opts); !asked.schema.none() {
-		instance, err := d.instance()
+	if asked := chosen(opts); asked.order != nil {
+		document, err := validate(d.Bytes())
 		if err != nil {
 			return nil, err
 		}
 
-		root = order.Keys(root, asked.schema.compiled.Sorter(instance))
+		if sort := order.Held(asked.order(document)); sort != nil {
+			root = order.Keys(root, sort)
+		}
 	}
 
 	formatted := format.Document(root)

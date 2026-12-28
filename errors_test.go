@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"go.farcloser.world/toml"
+	"go.farcloser.world/toml/schema"
 )
 
 // fitted is what the documents of these tests are decoded into: they fit it
@@ -118,7 +119,7 @@ func TestAViolationIsOneLineWhateverTheDocumentHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	against, err := toml.LoadSchema(path)
+	against, err := schema.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +133,7 @@ func TestAViolationIsOneLineWhateverTheDocumentHolds(t *testing.T) {
 does not match the schema: line 2, column 1, key v: 'UP\u2028PER' does not match pattern '^[a-z]+$'
 does not match the schema: line 4, column 1, key n."z\nq": not allowed: the schema has no property for it`
 
-	if got := doc.Validate(against); got == nil || got.Error() != want {
+	if got := against.Validate(doc); got == nil || got.Error() != want {
 		t.Errorf("got\n%v\nwant\n%s", got, want)
 	}
 }
