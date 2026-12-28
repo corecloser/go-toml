@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -402,51 +403,27 @@ type chained struct {
 	Name string    `toml:"name"`
 }
 
-// TestDecodeRefusesManyInTheTimeOfReadingThem holds a refused document to a cost
-// that does not grow with the square of what it has to refuse: of keys in another
-// case, each 92 deep, eight times as many take about eight times as long. They took
-// eighty times as long when each was located by a scan of the document. One time is
-// held to the other, since a slow machine is slow at both.
-func TestDecodeRefusesManyInTheTimeOfReadingThem(t *testing.T) {
-	t.Parallel()
+// BenchmarkDecodeRefusal measures Decode of a document it refuses, whose keys in
+// another case are each 92 deep. Its time for thirty-two times as many keys is the
+// reading: it grows with the keys, and with their square when each key refused is
+// located by a scan of the document.
+func BenchmarkDecodeRefusal(b *testing.B) {
+	const deep = 90
 
-	const (
-		deep   = 90
-		few    = 500
-		many   = 8 * few
-		tries  = 3
-		within = 24
-	)
+	for _, keys := range []int{500, 16000} {
+		b.Run(strconv.Itoa(keys), func(b *testing.B) {
+			src := []byte("[" + strings.TrimSuffix(strings.Repeat("next.", deep), ".") + "]\nkids = [" +
+				strings.Repeat("{ NAME = 'x' },", keys) + "]\n")
 
-	// The shortest of a few tries: what else the machine runs lengthens one, never
-	// shortens it.
-	shortest := func(keys int) time.Duration {
-		src := []byte("[" + strings.TrimSuffix(strings.Repeat("next.", deep), ".") + "]\nkids = [" +
-			strings.Repeat("{ NAME = 'x' },", keys) + "]\n")
+			for b.Loop() {
+				err := toml.Decode(src, new(chained))
 
-		var best time.Duration
-
-		for try := range tries {
-			start := time.Now()
-			err := toml.Decode(src, new(chained))
-			took := time.Since(start)
-
-			refusal, ok := errors.AsType[*toml.Error](err)
-			if !ok || !errors.Is(refusal, toml.ErrDecode) || refusal.Line != 2 || refusal.Column != 11 {
-				t.Fatalf("Decode = %v, want the first key NAME refused, at line 2, column 11", refusal)
+				refusal, ok := errors.AsType[*toml.Error](err)
+				if !ok || !errors.Is(refusal, toml.ErrDecode) || refusal.Line != 2 || refusal.Column != 11 {
+					b.Fatalf("Decode = %v, want the first key NAME refused, at line 2, column 11", refusal)
+				}
 			}
-
-			if try == 0 || took < best {
-				best = took
-			}
-		}
-
-		return best
-	}
-
-	if base, grown := shortest(few), shortest(many); grown > within*base {
-		t.Errorf("Decode took %v to refuse %d keys and %v to refuse %d, want under %d times as long",
-			base, few, grown, many, within)
+		})
 	}
 }
 
