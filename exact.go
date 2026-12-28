@@ -21,6 +21,8 @@ import (
 //     document fill one field;
 //   - a table that is not written inline, read into a slice or an array as an
 //     element;
+//   - a table read into a date, a time or a value that reads a text, which it left
+//     as it was or filled as no text of its own would;
 //   - an array of more elements than the Go array it is read into, cut to it;
 //   - a date or a time in no zone, read into a time.Time in the zone of the machine;
 //   - two keys that are one key of the map they are read into, the later read over
@@ -92,7 +94,7 @@ func (c *checker) place() (line, column int, found bool) {
 		c.index = locate.New(root)
 	}
 
-	line, column = c.index.Find(c.path)
+	line, column = c.index.First(c.path)
 
 	return line, column, true
 }
@@ -128,13 +130,16 @@ func (c *checker) check(read any, into reflect.Value) {
 
 	switch held := read.(type) {
 	case map[string]any:
-		if arrayed {
+		switch {
+		case arrayed:
 			c.refuse("a table does not fit an array")
-
-			return
+		case dated(into.Type()):
+			c.refuse("a table does not fit a date or a time")
+		case c.textual(into.Type()):
+			c.refuse("a table does not fit a value read from a text")
+		default:
+			c.checkTable(held, into)
 		}
-
-		c.checkTable(held, into)
 	case []any:
 		if arrayed {
 			c.checkArray(held, into)
@@ -146,6 +151,27 @@ func (c *checker) check(read any, into reflect.Value) {
 	case LocalTime:
 		c.zoneless(into, "time")
 	}
+}
+
+// dated is whether a type is a date or a time, which the decoder underneath fills
+// from a table as it does any struct: a time.Time with nothing, a date with numbers
+// no date has.
+func dated(held reflect.Type) bool {
+	switch held {
+	case reflect.TypeFor[time.Time](), reflect.TypeFor[LocalDate](),
+		reflect.TypeFor[LocalTime](), reflect.TypeFor[LocalDateTime]():
+		return true
+	default:
+		return false
+	}
+}
+
+// textual is whether a type is a struct that reads a text and has no field a key
+// is read into: a table leaves it as it was. A struct with such fields is its
+// author's to read either way.
+func (c *checker) textual(held reflect.Type) bool {
+	return held.Kind() == reflect.Struct && len(c.fields(held)) == 0 &&
+		reflect.PointerTo(held).Implements(reflect.TypeFor[encoding.TextUnmarshaler]())
 }
 
 // reached is the value a pointer or an interface leads to, through as many as there
@@ -166,7 +192,7 @@ func reached(into reflect.Value) reflect.Value {
 // checkTable checks each member of a table as it was decoded into a struct or a
 // map.
 func (c *checker) checkTable(table map[string]any, into reflect.Value) {
-	again := c.repeated(table, into)
+	again, shared := c.repeated(table, into), c.shared(table, into)
 
 	for name, member := range table {
 		// Keys that are one key of the map were read into one entry, the later
@@ -179,11 +205,49 @@ func (c *checker) checkTable(table map[string]any, into reflect.Value) {
 		c.path, c.key = append(c.path, name), append(c.key, name)
 
 		if entry, known := c.memberOf(into, name); known {
+			// A field two keys were read into holds neither's value: what is
+			// under its own key is checked against its type alone.
+			if shared[name] {
+				entry = reflect.Zero(entry.Type())
+			}
+
 			c.check(member, entry)
 		}
 
 		c.path, c.key = c.path[:len(c.path)-1], c.key[:len(c.key)-1]
 	}
+}
+
+// shared are the keys of a table that are a field's and that another key of the
+// table, no field's, equals in lower case: the decoder underneath read both into
+// the field, the later over the earlier. That other key is refused as it is met.
+func (c *checker) shared(table map[string]any, into reflect.Value) map[string]bool {
+	if into.Kind() != reflect.Struct {
+		return nil
+	}
+
+	var (
+		fields = c.fields(into.Type())
+		shared map[string]bool
+	)
+
+	for name := range table {
+		if _, own := fields[name]; own {
+			continue
+		}
+
+		for _, field := range folded(fields, name) {
+			if _, written := table[field]; written {
+				if shared == nil {
+					shared = map[string]bool{}
+				}
+
+				shared[field] = true
+			}
+		}
+	}
+
+	return shared
 }
 
 // repeated refuses the keys of a table that are, in the map the table was read into,
@@ -291,17 +355,13 @@ func (c *checker) zoneless(into reflect.Value, what string) {
 func (c *checker) memberOf(table reflect.Value, name string) (reflect.Value, bool) {
 	switch table.Kind() { //nolint:exhaustive // a table is decoded into a struct or a map, and into nothing else
 	case reflect.Struct:
-		fields, met := c.keys[table.Type()]
-		if !met {
-			fields = keys.Of(table.Type())
-			c.keys[table.Type()] = fields
-		}
+		fields := c.fields(table.Type())
 
 		field, known := fields[name]
 		if !known {
 			msg := "unknown key"
-			if meant := spelled(fields, name); meant != "" {
-				msg += ": the field's key is " + meant
+			if meant := folded(fields, name); len(meant) > 0 {
+				msg += ": the field's key is " + strings.Join(meant, " or ")
 			}
 
 			c.unknownKey(msg)
@@ -328,10 +388,22 @@ func (c *checker) memberOf(table reflect.Value, name string) (reflect.Value, boo
 	}
 }
 
-// spelled is how the field a key was taken for spells its key. The decoder
-// underneath compares the two in lower case, which is not what strings.EqualFold
-// does.
-func spelled(fields map[string][]int, key string) string {
+// fields are the keys of the fields of a struct type, each with the index of its
+// field.
+func (c *checker) fields(structure reflect.Type) map[string][]int {
+	fields, met := c.keys[structure]
+	if !met {
+		fields = keys.Of(structure)
+		c.keys[structure] = fields
+	}
+
+	return fields
+}
+
+// folded are the keys of the fields a key that is none of them was taken for, in
+// order. The decoder underneath compares the two in lower case, which is not what
+// strings.EqualFold does.
+func folded(fields map[string][]int, key string) []string {
 	var (
 		names   []string
 		lowered = strings.ToLower(key)
@@ -346,7 +418,7 @@ func spelled(fields map[string][]int, key string) string {
 
 	slices.Sort(names)
 
-	return strings.Join(names, " or ")
+	return names
 }
 
 // entryKey is the key of a table as the key of a map, made as the decoder underneath

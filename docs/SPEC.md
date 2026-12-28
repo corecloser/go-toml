@@ -41,6 +41,8 @@ TOML file, as a limen lint and fix lane.
     `toml` tag gives it, or else its Go name;
   - a table is an error into a slice or an array, which hold an array or the tables
     of an array of tables;
+  - a table is an error into a date, a time, or a struct that reads a text and has
+    no field a key is read into (a `big.Int`, a `netip.Addr`);
   - an array of more elements than the Go array it is read into is an error;
   - a date-time, a date or a time in no zone is an error into a `time.Time`, which
     is an instant;

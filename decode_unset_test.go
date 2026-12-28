@@ -71,8 +71,9 @@ type unsetDated struct {
 // What reflection says of a field that is not exported: that it is not set, and
 // that what it holds is not given.
 const (
-	unsetRefusal   = "TOML does not fit the value: reflect: reflect.Value.Set using value obtained using unexported field"
-	ungivenRefusal = "TOML does not fit the value: " +
+	untabledRefusal = "TOML does not fit the value: line 1, column 1, key named: a table does not fit a date or a time"
+	unsetRefusal    = "TOML does not fit the value: reflect: reflect.Value.Set using value obtained using unexported field"
+	ungivenRefusal  = "TOML does not fit the value: " +
 		"reflect.Value.Interface: cannot return value obtained from unexported field or method"
 )
 
@@ -124,6 +125,8 @@ func TestDecodeRefusesAKeyOfAFieldItCannotSet(t *testing.T) {
 		"an integer, into a time":  {"named = 7", &unsetTimed{}, ungivenRefusal},
 		"a date, into a date":      {"named = 1979-05-27", &unsetDated{}, ungivenRefusal},
 		"a string, into a date":    {`named = "x"`, &unsetDated{}, ungivenRefusal},
+		"a table, into a time":     {"[named]\n", &unsetTimed{}, untabledRefusal},
+		"a table, into a date":     {"[named]\nMonth = 13\n", &unsetDated{}, untabledRefusal},
 	}
 
 	for name, tc := range cases {

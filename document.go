@@ -118,6 +118,10 @@ func (d *Document) tree() *syntax.Node {
 // A date-time, a date or a time in no zone is an error into a time.Time, which is
 // an instant: [LocalDateTime], [LocalDate] and [LocalTime] hold them.
 //
+// A table is an error into a time.Time, a [LocalDateTime], a [LocalDate] or a
+// [LocalTime], and into a struct that has an UnmarshalText and no field a key is
+// read into, as a big.Int or a netip.Addr is: none is written as a table.
+//
 // Two keys of a table that are one key of the map the table is read into are an
 // error, as a key written twice is: 1 and 01 into a map keyed by an integer, 1 and
 // 1.0 into one keyed by a float. The second is the one refused, and nothing under
@@ -130,8 +134,9 @@ func (d *Document) tree() *syntax.Node {
 // pointer.
 //
 // A type that is not exported, embedded under a name, is handed neither a text nor
-// a time to read: one with an UnmarshalText, and one that is a time, is read from
-// a table as any struct is, and its key is an error written any other way.
+// a time to read: one with an UnmarshalText and a field a key is read into is read
+// from a table as any struct is, and its key is an error written any other way. The
+// key of one that is a date or a time is an error however it is written.
 //
 // Those errors are what reflection refuses the decoder, in reflection's words. A
 // value that panics with those very words as it reads a text is not told from
