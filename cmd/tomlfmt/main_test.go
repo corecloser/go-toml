@@ -516,6 +516,63 @@ func TestSchemaNeverFetched(t *testing.T) {
 	}
 }
 
+// TestSchemaDirectiveFaults holds the error for a schema that does not load to naming
+// each file whose directive names it, and the schema as the directive writes it.
+func TestSchemaDirectiveFaults(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		location, content string
+		code              int
+	}{
+		{"schemas/absent.json", "", exitIO},
+		{"schemas/text.json", "not JSON", exitInvalid},
+		{"schemas/broken.json", `{"type": 1}`, exitInvalid},
+	} {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "schemas"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if test.content != "" {
+			writeBeside(t, dir, test.location, test.content)
+		}
+
+		source := "#:schema " + test.location + "\na=1\n"
+		fine := writeBeside(t, dir, "fine.toml", unformatted)
+		one := writeBeside(t, dir, "one.toml", source)
+		two := writeBeside(t, dir, "two.toml", source)
+
+		got := tomlfmt(t, "", one, fine, two)
+		if got.code != test.code || strings.Contains(got.stderr, fine) {
+			t.Errorf("tomlfmt on two files naming %s = %+v, want exit %d", test.location, got, test.code)
+		}
+
+		for _, path := range []string{one, two} {
+			if want := "tomlfmt: " + path + ": the #:schema directive names " + test.location + ": "; !strings.Contains(
+				got.stderr,
+				want,
+			) {
+				t.Errorf("tomlfmt on a directive naming %s wrote %q, want %q in it", test.location, got.stderr, want)
+			}
+
+			if content := readFile(t, path); content != source {
+				t.Errorf("a file whose schema does not load was changed to %q", content)
+			}
+		}
+
+		if content := readFile(t, fine); content != canonical {
+			t.Errorf("the fine file holds %q: a failure on another file must not stop it", content)
+		}
+	}
+
+	got := tomlfmt(t, "#:schema absent.json\na=1\n")
+	if got.code != exitIO || got.stdout != "" ||
+		!strings.Contains(got.stderr, "tomlfmt: <stdin>: the #:schema directive names absent.json: ") {
+		t.Errorf("tomlfmt on standard input naming a missing schema = %+v, want exit 3 naming both", got)
+	}
+}
+
 func TestSchemaFaults(t *testing.T) {
 	t.Parallel()
 

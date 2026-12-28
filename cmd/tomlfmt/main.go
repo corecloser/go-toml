@@ -120,7 +120,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	if schemaPath != "" {
 		var code int
-		if job.given, code = job.load(schemaPath); code != exitDone {
+		if job.given, code = job.load("", schemaPath); code != exitDone {
 			return code
 		}
 	}
@@ -310,6 +310,8 @@ func (f *formatter) schemaOf(name, dir string, doc *toml.Document) (*schema.Sche
 		return nil, exitInvalid
 	}
 
+	named := fmt.Sprintf("%s: the #:schema directive names %s: ", name, location)
+
 	location = filepath.FromSlash(location)
 	if !filepath.IsAbs(location) {
 		location = filepath.Join(dir, location)
@@ -319,7 +321,7 @@ func (f *formatter) schemaOf(name, dir string, doc *toml.Document) (*schema.Sche
 		return known, exitDone
 	}
 
-	loaded, code := f.load(location)
+	loaded, code := f.load(named, location)
 	if code == exitDone {
 		f.schemas[location] = loaded
 	}
@@ -327,13 +329,15 @@ func (f *formatter) schemaOf(name, dir string, doc *toml.Document) (*schema.Sche
 	return loaded, code
 }
 
-func (f *formatter) load(path string) (*schema.Schema, int) {
+// load reads the schema at path. An error is reported after namedBy, which says what
+// named the schema when the command line did not.
+func (f *formatter) load(namedBy, path string) (*schema.Schema, int) {
 	loaded, err := schema.Load(path)
 	if err == nil {
 		return loaded, exitDone
 	}
 
-	fmt.Fprintf(f.stderr, "tomlfmt: %v\n", err)
+	fmt.Fprintf(f.stderr, "tomlfmt: %s%v\n", namedBy, err)
 
 	if errors.Is(err, schema.ErrInvalid) {
 		return nil, exitInvalid
