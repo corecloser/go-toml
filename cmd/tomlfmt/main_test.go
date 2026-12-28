@@ -347,8 +347,28 @@ func TestMissingFile(t *testing.T) {
 func TestUsage(t *testing.T) {
 	t.Parallel()
 
-	if got := tomlfmt(t, "", "--nonsense"); got.code != exitInvalid || !strings.Contains(got.stderr, "usage: tomlfmt") {
-		t.Fatalf("tomlfmt --nonsense = %+v, want exit 2 and the usage", got)
+	got := tomlfmt(t, "", "--nonsense")
+	if got.code != exitInvalid || got.stdout != "" ||
+		!strings.Contains(got.stderr, "-nonsense\nusage: tomlfmt") || !strings.Contains(got.stderr, "-check") {
+		t.Fatalf("tomlfmt --nonsense = %+v, want exit 2, the flag and the usage on standard error alone", got)
+	}
+}
+
+func TestHelp(t *testing.T) {
+	t.Parallel()
+
+	path := writeFile(t, unformatted, 0o644)
+
+	for _, args := range [][]string{{"--help"}, {"-help"}, {"-h"}, {path, "--help"}} {
+		got := tomlfmt(t, "", args...)
+		if got.code != exitDone || got.stderr != "" ||
+			!strings.HasPrefix(got.stdout, "usage: tomlfmt") || !strings.Contains(got.stdout, "-check") {
+			t.Errorf("tomlfmt %v = %+v, want exit 0 and the usage on standard output alone", args, got)
+		}
+	}
+
+	if content := readFile(t, path); content != unformatted {
+		t.Fatalf("--help changed the file to %q", content)
 	}
 }
 

@@ -2,6 +2,7 @@
 //
 //	tomlfmt [--check] [--schema <file>] [--] [<file>…]
 //	tomlfmt --version
+//	tomlfmt --help
 //
 // With files, each is formatted in place, atomically, a symbolic link staying one
 // and the file it names being the one written; with none, standard input is
@@ -67,11 +68,9 @@ func main() {
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("tomlfmt", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.Usage = func() {
-		fmt.Fprintln(stderr, "usage: tomlfmt [--check] [--schema <file>] [--] [<file>…] | --version")
-		fmt.Fprintln(stderr, "flags may follow files; after -- everything is a file")
-		flags.PrintDefaults()
-	}
+	// flag calls Usage for --help as for an error, with no word of which: the usage
+	// is written below, where the two are told apart.
+	flags.Usage = func() {}
 
 	check := flags.Bool(
 		"check",
@@ -99,7 +98,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	printVersion := flags.Bool("version", false, "print the version and exit")
 
 	paths, err := parse(flags, args)
+	if errors.Is(err, flag.ErrHelp) {
+		usage(flags, stdout)
+
+		return exitDone
+	}
+
 	if err != nil {
+		usage(flags, stderr)
+
 		return exitInvalid
 	}
 
@@ -129,6 +136,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	return code
+}
+
+func usage(flags *flag.FlagSet, output io.Writer) {
+	fmt.Fprintln(output, "usage: tomlfmt [--check] [--schema <file>] [--] [<file>…] | --version | --help")
+	fmt.Fprintln(output, "flags may follow files; after -- everything is a file")
+	flags.SetOutput(output)
+	flags.PrintDefaults()
 }
 
 // parse reads the flags of args wherever they stand, up to a "--", and returns the
