@@ -42,7 +42,8 @@ func Column(src []byte, line, byteColumn int) int {
 // NameCharacter corrects the character a decoder message names at a 1-based line
 // and byte column of src. The decoder formats the offending byte, not the character
 // it starts, so a multi-byte character is named as its first byte read as Latin-1
-// ("é" as U+00C3 'Ã'); a message about a single-byte character is left as it is.
+// ("é" as U+00C3 'Ã'), and so is a byte that starts no character, which is named
+// here as the byte it is. A message about a single-byte character is left as it is.
 func NameCharacter(msg string, src []byte, line, byteColumn int) string {
 	start, ok := lineStart(src, line)
 	if !ok {
@@ -50,14 +51,28 @@ func NameCharacter(msg string, src []byte, line, byteColumn int) string {
 	}
 
 	offset := start + byteColumn - 1
-	if offset < 0 || offset >= len(src) || src[offset] < utf8.RuneSelf {
+	if offset < 0 || offset >= len(src) {
+		return msg
+	}
+
+	// An escape is placed at its backslash, and the byte named is the one after.
+	if src[offset] == '\\' && offset+1 < len(src) && !strings.Contains(msg, named(src[offset])) {
+		offset++
+	}
+
+	if src[offset] < utf8.RuneSelf {
 		return msg
 	}
 
 	character, size := utf8.DecodeRune(src[offset:])
 	if character == utf8.RuneError && size <= 1 {
-		return msg
+		return strings.Replace(msg, named(src[offset]), fmt.Sprintf("0x%02X (not UTF-8)", src[offset]), 1)
 	}
 
-	return strings.Replace(msg, fmt.Sprintf("%#U", rune(src[offset])), fmt.Sprintf("%#U", character), 1)
+	return strings.Replace(msg, named(src[offset]), fmt.Sprintf("%#U", character), 1)
+}
+
+// named is a byte as the decoder names it in a message.
+func named(offending byte) string {
+	return fmt.Sprintf("%#U", rune(offending))
 }

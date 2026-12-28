@@ -79,15 +79,30 @@ func TestParseRefusesInvalidInput(t *testing.T) {
 	}
 }
 
+// TestParseNamesTheCharacter holds a message to the character the document holds
+// where it fails, and to the byte when it is none: the decoder underneath names the
+// byte as a character of its value.
 func TestParseNamesTheCharacter(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
 		input, named string
 	}{
-		"two-byte character":   {"a = é\n", "U+00E9 'é'"},
-		"three-byte character": {"a = 1 €\n", "U+20AC '€'"},
-		"single-byte":          {"a = 1 x\n", "U+0078 'x'"},
+		"two-byte character":         {"a = é\n", "unexpected character U+00E9 'é' at start of value"},
+		"three-byte character":       {"a = 1 €\n", "expected newline but got U+20AC '€'"},
+		"single-byte":                {"a = 1 x\n", "expected newline but got U+0078 'x'"},
+		"at the start of a key":      {"é = 1\n", "invalid character at start of key: U+00E9 'é'"},
+		"escaped":                    {"a = \"\\é\"\n", "invalid escape character U+00E9 'é'"},
+		"escaped, of three bytes":    {"a = \"\\€\"\n", "invalid escape character U+20AC '€'"},
+		"escaped, of four bytes":     {"a = \"\"\"\\😀\"\"\"\n", "invalid escape character U+1F600 '😀'"},
+		"escaped in a key":           {"\"\\é\" = 1\n", "invalid escape character U+00E9 'é'"},
+		"escaped, of one byte":       {"a = \"\\q\"\n", "invalid escape character U+0071 'q'"},
+		"a backslash":                {"a = \\\n", "unexpected character U+005C '\\' at start of value"},
+		"a byte that is none":        {"a = \xff\n", "unexpected character 0xFF (not UTF-8) at start of value"},
+		"a character cut short":      {"a = \xc3\n", "unexpected character 0xC3 (not UTF-8) at start of value"},
+		"a byte at the start":        {"\xe9 = 1\n", "invalid character at start of key: 0xE9 (not UTF-8)"},
+		"an escaped byte":            {"a = \"\\\xff\"\n", "invalid escape character 0xFF (not UTF-8)"},
+		"an escape that ends it all": {"a = \"\\", ""},
 	}
 
 	for name, tc := range cases {
@@ -95,8 +110,8 @@ func TestParseNamesTheCharacter(t *testing.T) {
 			t.Parallel()
 
 			_, err := toml.Parse([]byte(tc.input))
-			if err == nil || !strings.Contains(err.Error(), tc.named) {
-				t.Fatalf("Parse(%q) = %v, want an error naming %s", tc.input, err, tc.named)
+			if !errors.Is(err, toml.ErrInvalid) || !strings.HasSuffix(err.Error(), tc.named) {
+				t.Fatalf("Parse(%q) = %v, want an error saying %s", tc.input, err, tc.named)
 			}
 		})
 	}
