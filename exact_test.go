@@ -3,6 +3,8 @@ package toml_test
 import (
 	"errors"
 	"fmt"
+	"math/big"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -254,6 +256,80 @@ func TestDecodeRefusesATimeInNoZoneIntoATime(t *testing.T) {
 	turnsDown(t, cases, func() any { return new(timed) })
 }
 
+// lettered reads a text and has a field a key is read into.
+type lettered struct {
+	Letters string `toml:"letters"`
+}
+
+func (l *lettered) UnmarshalText(text []byte) error {
+	l.Letters = string(text)
+
+	return nil
+}
+
+type untabled struct {
+	At      time.Time            `toml:"at"`
+	Pointed *time.Time           `toml:"pointed"`
+	Several []time.Time          `toml:"several"`
+	Named   map[string]time.Time `toml:"named"`
+	Local   toml.LocalDateTime   `toml:"local"`
+	Day     toml.LocalDate       `toml:"day"`
+	Hour    toml.LocalTime       `toml:"hour"`
+	Big     big.Int              `toml:"big"`
+	Addr    netip.Addr           `toml:"addr"`
+	Label   labelled             `toml:"label"`
+	Labels  map[string]*labelled `toml:"labels"`
+	Both    lettered             `toml:"both"`
+	Any     any                  `toml:"any"`
+}
+
+// TestDecodeRefusesATableIntoADateATimeOrAText holds Decode to what such a value
+// is read from: a table is not it, empty or not, however it is written. The decoder
+// underneath leaves the value as it was, or fills a date with numbers no date has.
+func TestDecodeRefusesATableIntoADateATimeOrAText(t *testing.T) {
+	t.Parallel()
+
+	const dated, texted = "a table does not fit a date or a time", "a table does not fit a value read from a text"
+
+	cases := map[string]refused{
+		"a section into a time":     {"[at]\n", 1, 1, "at", dated},
+		"an inline table":           {"at = {}\n", 1, 1, "at", dated},
+		"a dotted key":              {"at.wall = 1\n", 1, 1, "at", dated},
+		"through a pointer":         {"[pointed]\n", 1, 1, "pointed", dated},
+		"in an array":               {"several = [1979-05-27T07:32:00Z, {}]\n", 1, 34, "several", dated},
+		"in a map":                  {"[named.a]\n", 1, 1, "named.a", dated},
+		"into a date":               {"[day]\n", 1, 1, "day", dated},
+		"numbers no date has":       {"day = { Year = 2020, Month = 13, Day = 99 }\n", 1, 1, "day", dated},
+		"into a time of day":        {"hour = { Hour = 25 }\n", 1, 1, "hour", dated},
+		"into a local date-time":    {"[local]\n", 1, 1, "local", dated},
+		"into a number":             {"[big]\n", 1, 1, "big", texted},
+		"into an address":           {"addr = {}\n", 1, 1, "addr", texted},
+		"into a struct of no field": {"[label]\n", 1, 1, "label", texted},
+		"through a pointer in a map": {
+			"[labels.a]\n", 1, 1, "labels.a", texted,
+		},
+		"before a key of the table": {"[label]\ntext = 'x'\n", 1, 1, "label", texted},
+		"the first of two":          {"[big]\n[at]\n", 1, 1, "big", texted},
+	}
+
+	turnsDown(t, cases, func() any { return new(untabled) })
+
+	t.Run("a table where it fits", func(t *testing.T) {
+		t.Parallel()
+
+		var got untabled
+
+		err := toml.Decode([]byte("both = 'abc'\n[any]\nat = 1979-05-27\n"), &got)
+		if err != nil || got.Both.Letters != "abc" {
+			t.Fatalf("Decode = %v, %+v; want the text read", err, got.Both)
+		}
+
+		if err := toml.Decode([]byte("[both]\nletters = 'xyz'\n"), &got); err != nil || got.Both.Letters != "xyz" {
+			t.Fatalf("Decode = %v, %+v; want the table read into the field of the struct", err, got.Both)
+		}
+	})
+}
+
 // TestDecodeReadsATimeWhereItFits holds Decode to the values a refusal must not
 // reach: an offset date-time into a time.Time, and a date or a time in no zone into
 // its own type, an untyped value or a text.
@@ -460,6 +536,49 @@ func TestDecodeChecksTheFieldThatWasRead(t *testing.T) {
 		if !ok || !errors.Is(refusal, toml.ErrDecode) || refusal.Line != 2 ||
 			!strings.Contains(refusal.Msg, "key is on") {
 			t.Errorf("Decode(%q) = %v, want the key On refused on line 2", src, refusal)
+		}
+	}
+
+	// A key in another case is read into the field over its own key, and what the
+	// field then holds is no measure of what was written under its own.
+	type untyped struct {
+		A any  `toml:"a"`
+		B bool `toml:"b"`
+	}
+
+	for src, want := range map[string]string{
+		"a.x = 1\na.y = 2\nA = 1979-05-27\n":     "line 3, column 1, key A: unknown key: the field's key is a",
+		"A = 1979-05-27\nb = true\n[a]\nx = 1\n": "line 1, column 1, key A: unknown key: the field's key is a",
+		"[a]\nx = { y = 1 }\n[A]\nx = [1]\n":     "line 3, column 1, key A: unknown key: the field's key is a",
+	} {
+		err := toml.Decode([]byte(src), new(untyped))
+		if err == nil || err.Error() != "TOML does not fit the value: "+want {
+			t.Errorf("Decode(%q):\n got %v\nwant %s", src, err, want)
+		}
+	}
+
+	// What is written under the field's own key is still held to the field's type,
+	// and counted.
+	type keyed struct {
+		Y int `toml:"y"`
+	}
+
+	type typed struct {
+		T keyed     `toml:"t"`
+		W time.Time `toml:"w"`
+		G [2]int    `toml:"g"`
+	}
+
+	for src, want := range map[string]string{
+		"[t]\nx = 1\n[T]\ny = 2\n": "line 2, column 1, key t.x: unknown key, and 1 other",
+		"[T]\ny = 2\n[t]\nx = 1\n": "line 1, column 1, key T: unknown key: the field's key is t, and 1 other",
+		"w = 1979-05-27T07:32:00\nW = 1979-05-27T07:32:00Z\n": "line 1, column 1, key w: " +
+			"a local date-time is in no zone: a time.Time cannot hold it",
+		"g = [1, 2, 3]\nG = [1]\n": "line 1, column 1, key g: an array of 3 elements does not fit one of 2",
+	} {
+		err := toml.Decode([]byte(src), new(typed))
+		if err == nil || err.Error() != "TOML does not fit the value: "+want {
+			t.Errorf("Decode(%q):\n got %v\nwant %s", src, err, want)
 		}
 	}
 

@@ -25,6 +25,14 @@ func TestDecodeRefusesAKeyNoFieldTakes(t *testing.T) {
 		"a table of dotted keys": {"x.a = 1\nx.b = 2\n", "line 1, column 1, key x: unknown key"},
 		"a section and its own":  {"[x]\na = 1\n[x.y]\n[[x.z]]\n", "line 1, column 1, key x: unknown key"},
 		"an array of tables":     {"[[x]]\n[[x]]\n", "line 1, column 1, key x: unknown key"},
+		"a section after its own": {
+			"[x.y]\n[z]\n[x]\n",
+			"line 1, column 1, key x: unknown key, and 1 other",
+		},
+		"a section after its own, in a section": {
+			"[inner]\n[inner.x.y]\n[inner.z]\n[inner.x]\n",
+			"line 2, column 1, key inner.x: unknown key, and 1 other",
+		},
 		"in a section":           {"[inner]\non = true\nextra = 1\n", "line 3, column 1, key inner.extra: unknown key"},
 		"a section of a section": {"[inner.x]\na = 1\n", "line 1, column 1, key inner.x: unknown key"},
 		"a part of a dotted key": {"inner.x.y = 1\n", "line 1, column 7, key inner.x: unknown key"},

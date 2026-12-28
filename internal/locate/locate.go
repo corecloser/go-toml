@@ -77,6 +77,23 @@ func (x *Index) Find(path []string) (line, column int) {
 	return 1, 1
 }
 
+// First returns the line and column, 1-based and in characters, of the first place
+// the document writes at path or under it. It is before the definition Find returns
+// when a table under path has its header above path's own: [a.b] above [a]. A path
+// the document writes nowhere is placed as Find places it.
+func (x *Index) First(path []string) (line, column int) {
+	key, _ := keyOf(path)
+
+	// Only a header is under a path before the path's own definition, and a header
+	// has its line: the lines alone tell which is first.
+	at, defined := x.at[key]
+	if under, held := x.inside[key]; held && (!defined || under.line < at.line) {
+		return under.line, under.column
+	}
+
+	return x.Find(path)
+}
+
 // keyOf is a path as the key of an index, and where in it each of its beginnings
 // ends: ends[n] is the length of the key of the path's first n parts.
 func keyOf(path []string) (string, []int) {
