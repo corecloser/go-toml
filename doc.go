@@ -8,7 +8,8 @@
 // wraps [ErrInvalid] (the input is not TOML 1.1, or nests tables and arrays more than
 // a hundred deep), [ErrDecode] (it is, but does not
 // fit the value) or, for a bug in this package rather than a fault of the input,
-// [ErrInternal], and carries the line and column it concerns.
+// [ErrInternal], and carries the line and column it concerns when it has one place:
+// an [Error] whose Line is zero has none.
 //
 // A struct is a table, to [Decode] and to the edits that write a value. A field's
 // key is the name its toml tag gives it, or else its Go name. A field tagged "-" has

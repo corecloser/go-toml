@@ -64,7 +64,11 @@ func TestDecodeRefuses(t *testing.T) {
 		"integer into string":  {"name = 1\n", toml.ErrDecode, 1, 8, []string{"name"}},
 		"integer out of range": {"count = 300\n", toml.ErrDecode, 1, 9, []string{"count"}},
 		"string into bool":     {"[inner]\non = \"yes\"\n", toml.ErrDecode, 2, 6, []string{"inner", "on"}},
-		"invalid TOML":         {"name = \n", toml.ErrInvalid, 1, 8, nil},
+		"integer into bool":    {"[inner]\non = 1\n", toml.ErrDecode, 2, 6, []string{"inner", "on"}},
+		"after two characters of several bytes": {
+			"tags = [\"é€\", 1]\n", toml.ErrDecode, 1, 15, []string{"tags"},
+		},
+		"invalid TOML": {"name = \n", toml.ErrInvalid, 1, 8, nil},
 	}
 
 	for name, tc := range cases {
