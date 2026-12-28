@@ -215,15 +215,16 @@ func (d *Document) deleteInside(value *syntax.Node, rest []string) []Splice {
 	return append(splices, d.removeElements(value, all, gone)...)
 }
 
-// removeElements returns the splices removing the elements at the indices gone of a
-// collection: the lines they stand on alone, with the comment lines above them, or
-// themselves and the comma that separates them from a kept element.
+// removeElements returns the splices removing the elements at the indices gone, in
+// order, of a collection: the lines they stand on alone, with the comment lines above
+// them, or themselves and the comma that separates them from a kept element. A
+// comment that is not on those lines is kept.
 func (d *Document) removeElements(collection *syntax.Node, all []*syntax.Node, gone []int) []Splice {
 	if len(gone) == 0 {
 		return nil
 	}
 
-	if len(gone) == len(all) {
+	if len(gone) == len(all) && !commented(collection.Children) {
 		empty := "[]"
 		if collection.Kind == syntax.KindInlineTable {
 			empty = "{}"
@@ -232,21 +233,33 @@ func (d *Document) removeElements(collection *syntax.Node, all []*syntax.Node, g
 		return []Splice{d.Replace(collection, empty)}
 	}
 
-	var splices []Splice
+	var (
+		splices []Splice
+		places  = placesOf(collection, all)
+		kept    = keptAround(len(all), gone)
+	)
 
 	for _, i := range gone {
-		if start, end, ok := d.ownLine(collection, all[i]); ok {
+		if start, end, ok := d.ownLine(collection, places[i]); ok {
 			splices = append(splices, Splice{Start: start, End: end})
 
 			continue
 		}
 
 		start, end := d.span(all[i])
+		before, after := kept[i].before, kept[i].after
 
-		if next := nextKept(i, len(all), gone); next < len(all) {
-			end, _ = d.span(all[next])
-		} else if previous := previousKept(i, gone); previous >= 0 {
-			_, start = d.span(all[previous])
+		switch {
+		case after < len(all) && !commented(collection.Children[places[i]:places[after]]):
+			end, _ = d.span(all[after])
+		case after == len(all) && before >= 0 && !commented(collection.Children[places[before]:places[i]]):
+			_, start = d.span(all[before])
+		default:
+			// A comment between the element and the kept one is neither's to lose:
+			// the element goes alone, with the one comma that made it an element.
+			if comma := d.commaAround(collection, places[i]); comma >= 0 {
+				splices = append(splices, Splice{Start: comma, End: comma + 1})
+			}
 		}
 
 		splices = append(splices, Splice{Start: start, End: end})
@@ -255,24 +268,57 @@ func (d *Document) removeElements(collection *syntax.Node, all []*syntax.Node, g
 	return merge(splices)
 }
 
-func nextKept(i, count int, gone []int) int {
-	for next := i + 1; next < count; next++ {
-		if !slices.Contains(gone, next) {
-			return next
-		}
-	}
-
-	return count
+// commented is whether a comment is among the children of a collection.
+func commented(children []*syntax.Node) bool {
+	return slices.ContainsFunc(children, func(child *syntax.Node) bool { return child.Kind == syntax.KindComment })
 }
 
-func previousKept(i int, gone []int) int {
-	for previous := i - 1; previous >= 0; previous-- {
-		if !slices.Contains(gone, previous) {
-			return previous
+// placesOf is where each element of a collection is among its children.
+func placesOf(collection *syntax.Node, all []*syntax.Node) []int {
+	places := make([]int, 0, len(all))
+
+	for place, child := range collection.Children {
+		if syntax.IsElement(child) {
+			places = append(places, place)
 		}
 	}
 
-	return -1
+	return places
+}
+
+// around is the index of the nearest kept element before one, or -1, and after it,
+// or the count of them all.
+type around struct {
+	before, after int
+}
+
+// keptAround is, for each of count elements, the nearest ones that are not among
+// gone, which is in order.
+func keptAround(count int, gone []int) []around {
+	removed := make([]bool, count)
+	for _, i := range gone {
+		removed[i] = true
+	}
+
+	kept := make([]around, count)
+
+	for i, last := 0, -1; i < count; i++ {
+		kept[i].before = last
+
+		if !removed[i] {
+			last = i
+		}
+	}
+
+	for i, next := count-1, count; i >= 0; i-- {
+		kept[i].after = next
+
+		if !removed[i] {
+			next = i
+		}
+	}
+
+	return kept
 }
 
 // merge joins overlapping and touching splices that remove text.
@@ -294,52 +340,70 @@ func merge(splices []Splice) []Splice {
 	return result
 }
 
-// ownLine returns the range of the lines an element of a collection stands on
-// alone: from the comment lines directly above it to its line's end.
-func (d *Document) ownLine(collection, element *syntax.Node) (start, end int, ok bool) {
-	collectionStart, collectionEnd := d.span(collection)
-	elementStart, elementEnd := d.span(element)
+// ownLine returns the range of the lines the element at place among the children of
+// a collection stands on alone: from the comment lines directly above it to its
+// line's end. It reads tokens, never the text: a line of a string that spans
+// several may begin as a comment does.
+func (d *Document) ownLine(collection *syntax.Node, place int) (start, end int, ok bool) {
+	children := collection.Children
 
-	lineStart := bytes.LastIndexByte(d.src[collectionStart:elementStart], '\n')
-	if lineStart < 0 {
+	first := place
+	for first > 0 && children[first-1].Kind == syntax.KindWhitespace {
+		first--
+	}
+
+	if first == 0 || children[first-1].Kind != syntax.KindNewline {
 		return 0, 0, false
 	}
 
-	lineStart += collectionStart + 1
+	last, separated := place+1, false
 
-	lineEnd := bytes.IndexByte(d.src[elementEnd:collectionEnd], '\n')
-	if lineEnd < 0 {
+	for ; last < len(children) && children[last].Kind != syntax.KindNewline; last++ {
+		switch children[last].Kind { //nolint:exhaustive // what may follow an element on its line; any other shares the line
+		case syntax.KindWhitespace, syntax.KindComment:
+		case syntax.KindComma:
+			separated = true
+		default:
+			return 0, 0, false
+		}
+	}
+
+	// A comma on a later line is the element's too, and that line is not its own.
+	if last == len(children) || !separated && d.commaAfter(collection, children[place]) >= 0 {
 		return 0, 0, false
 	}
 
-	lineEnd += elementEnd + 1
+	start, _ = d.span(children[commentsAbove(children, first)])
+	_, end = d.span(children[last])
 
-	if comma := d.commaAfter(collection, element); comma >= lineEnd {
-		return 0, 0, false
-	}
+	return start, end, true
+}
 
-	before := strings.TrimSpace(string(d.src[lineStart:elementStart]))
-	after := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(d.src[elementEnd:lineEnd])), ","))
-
-	if before != "" || (after != "" && !strings.HasPrefix(after, "#")) {
-		return 0, 0, false
-	}
-
-	for lineStart > collectionStart {
-		previous := bytes.LastIndexByte(d.src[collectionStart:lineStart-1], '\n')
-		if previous < 0 {
-			break
+// commentsAbove returns the place among children of the first token of the comment
+// lines directly above the line that begins at first, or first when there is none.
+func commentsAbove(children []*syntax.Node, first int) int {
+	for {
+		comment := first - 2
+		for comment > 0 && children[comment].Kind == syntax.KindWhitespace {
+			comment--
 		}
 
-		above := strings.TrimSpace(string(d.src[collectionStart+previous+1 : lineStart-1]))
-		if !strings.HasPrefix(above, "#") {
-			break
+		if comment <= 0 || children[comment].Kind != syntax.KindComment {
+			return first
 		}
 
-		lineStart = collectionStart + previous + 1
-	}
+		// A comment after anything on its line is that thing's, not the element's.
+		above := comment - 1
+		for above > 0 && children[above].Kind == syntax.KindWhitespace {
+			above--
+		}
 
-	return lineStart, lineEnd, true
+		if children[above].Kind != syntax.KindNewline {
+			return first
+		}
+
+		first = above + 1
+	}
 }
 
 // AddElement returns the splices adding element, an array's value or an inline
@@ -363,8 +427,10 @@ func (d *Document) AddElement(collection *syntax.Node, element string, before in
 		return []Splice{d.Replace(collection, "["+element+"]")}
 	}
 
+	places := placesOf(collection, all)
+
 	if before < len(all) {
-		if start, _, ok := d.ownLine(collection, all[before]); ok {
+		if start, _, ok := d.ownLine(collection, places[before]); ok {
 			indent, _ := d.Place(all[before])
 
 			return []Splice{{Start: start, End: start, Text: strings.Repeat("  ", indent) + element + ",\n"}}
@@ -379,7 +445,7 @@ func (d *Document) AddElement(collection *syntax.Node, element string, before in
 	_, lastEnd := d.span(last)
 	comma := d.commaAfter(collection, last)
 
-	if _, end, ok := d.ownLine(collection, last); ok {
+	if _, end, ok := d.ownLine(collection, places[len(all)-1]); ok {
 		indent, _ := d.Place(last)
 		splices := []Splice{{Start: end, End: end, Text: strings.Repeat("  ", indent) + element + ",\n"}}
 
@@ -395,6 +461,29 @@ func (d *Document) AddElement(collection *syntax.Node, element string, before in
 	}
 
 	return []Splice{{Start: lastEnd, End: lastEnd, Text: ", " + element}}
+}
+
+// commaAround returns the offset of the comma that separates the element at place
+// among the children of a collection from another: the one after it, or else the
+// one before it, or -1.
+func (d *Document) commaAround(collection *syntax.Node, place int) int {
+	if comma := d.commaAfter(collection, collection.Children[place]); comma >= 0 {
+		return comma
+	}
+
+	for _, child := range slices.Backward(collection.Children[:place]) {
+		switch child.Kind { //nolint:exhaustive // the kinds that can occur here are named; default is every other by design
+		case syntax.KindComma:
+			start, _ := d.span(child)
+
+			return start
+		case syntax.KindWhitespace, syntax.KindNewline, syntax.KindComment:
+		default:
+			return -1
+		}
+	}
+
+	return -1
 }
 
 // commaAfter returns the offset of the comma after element in a collection, or -1.
