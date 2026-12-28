@@ -121,6 +121,10 @@ func refusedAsDeep(t *testing.T, what string, err error) {
 	if !strings.Contains(err.Error(), "nested more than 100 deep") {
 		t.Fatalf("%s, nested %d deep = %v, want it to say how deep a document nests", what, deepest+1, err)
 	}
+
+	if placed, ok := errors.AsType[*toml.Error](err); !ok || placed.Line != 0 || placed.Column != 0 {
+		t.Fatalf("%s, nested %d deep = %#v, want an Error with no line and no column", what, deepest+1, err)
+	}
 }
 
 // TestADocumentFarTooDeepIsRefusedAtOnce holds Parse to refusing a small document

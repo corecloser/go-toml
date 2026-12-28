@@ -75,7 +75,10 @@ func (d *Document) Bytes() []byte {
 // line that is not blank is a "#:schema <location>" comment. Where the location is relative to is the
 // caller's to say: the document's own file, for tomlfmt. No edit moves or removes
 // that line: a key or a table goes below it, and it is not among the comments
-// that go with the first of them.
+// that go with the first of them. A "#:schema" comment on a later line is no
+// directive, and becomes one once it is the first line that is not blank: after
+// [Document.Delete] of what is above it, or [Document.Format] with a [WithOrder]
+// that moves the key below it, and the comment with it, to the top.
 func (d *Document) SchemaDirective() (string, bool) {
 	return syntax.Directive(d.tree())
 }

@@ -12,7 +12,8 @@ import (
 var (
 	// ErrInvalid is wrapped by every error about input this package does not read:
 	// input that is not TOML 1.1, or that nests tables and arrays more than a hundred
-	// deep.
+	// deep, or that holds a time whose second is 60, a leap second, which TOML 1.1
+	// allows and the decoder underneath refuses.
 	ErrInvalid = errors.New("invalid TOML")
 	// ErrDecode is wrapped by every error about a valid document that does not fit
 	// the Go value it is decoded into.
@@ -28,6 +29,11 @@ var (
 // document holds: a part of the key that is not a bare key is quoted as Go quotes a
 // string, and a character of the message that does not print is written as its
 // escape. Key and Msg themselves hold the document's characters as they are.
+//
+// A key written twice in an inline table is reported where that table is held, not
+// where the second key is: Line, Column and Key are those of the key-value whose
+// value holds the table, the outermost when inline tables nest, and Msg alone names
+// the key.
 type Error struct {
 	// Err is the sentinel the failure wraps: ErrInvalid, ErrDecode or ErrInternal, and
 	// for an edit that is refused ErrNotFound, ErrConflict or ErrValue. For a
