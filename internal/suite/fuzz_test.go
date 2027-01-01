@@ -3,9 +3,13 @@ package suite_test
 import (
 	"bytes"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -317,6 +321,85 @@ func entryOf(name string) (int, bool) {
 	return 0, false
 }
 
+// own returns what Decode refuses of its own, that the decoder lets through: the words
+// each such refusal starts with. TestEveryRefusalOfDecodesOwnIsListed holds it to
+// Decode's source.
+func own() []string {
+	return []string{
+		"a table does not fit an array",
+		"a table does not fit a date or a time",
+		"a table does not fit a value read from a text",
+		"an array of ",
+		"a local ",
+	}
+}
+
+// The refusals FuzzDecode takes for Decode's own are all of them: each one the
+// source of Decode words is in own, or is the one of two keys that are one key of a
+// map, which FuzzDecode holds to the decoder. One refusal has its words made
+// elsewhere, the unknown key's, which FuzzDecode holds to the strict decoder: a
+// second is one to look at, and fails here.
+func TestEveryRefusalOfDecodesOwnIsListed(t *testing.T) {
+	t.Parallel()
+
+	source, err := parser.ParseFile(
+		token.NewFileSet(), filepath.Join("..", "..", "exact.go"), nil, parser.SkipObjectResolution,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var worded, passed int
+
+	ast.Inspect(source, func(node ast.Node) bool {
+		call, isCall := node.(*ast.CallExpr)
+		if !isCall || len(call.Args) != 1 {
+			return true
+		}
+
+		if method, isMethod := call.Fun.(*ast.SelectorExpr); !isMethod || method.Sel.Name != "refuse" {
+			return true
+		}
+
+		// The words a refusal starts with: the leftmost of what is joined.
+		said := call.Args[0]
+
+		for {
+			sum, isSum := said.(*ast.BinaryExpr)
+			if !isSum {
+				break
+			}
+
+			said = sum.X
+		}
+
+		literal, isLiteral := said.(*ast.BasicLit)
+		if !isLiteral {
+			passed++
+
+			return true
+		}
+
+		words, err := strconv.Unquote(literal.Value)
+		if err != nil {
+			t.Fatalf("a refusal of %s: %v", literal.Value, err)
+		}
+
+		worded++
+
+		if !strings.HasPrefix(words, "the same key as ") &&
+			!slices.ContainsFunc(own(), func(prefix string) bool { return strings.HasPrefix(words, prefix) }) {
+			t.Errorf("Decode refuses with %q, which FuzzDecode does not take for a refusal of its own", words)
+		}
+
+		return true
+	})
+
+	if worded == 0 || passed != 1 {
+		t.Fatalf("exact.go words %d refusals and passes %d on, want some and 1", worded, passed)
+	}
+}
+
 // FuzzDecode holds Decode to the decoder's own strict mode, which it does not use,
 // on what a key with no field is: Decode refuses a document for an unknown key
 // when, and only when, the strict decoder does, unless it refuses it first for what
@@ -342,12 +425,10 @@ func FuzzDecode(f *testing.F) {
 		"3 = [{ 8 = { 1 = {}, 2 = {} } }, { 8 = { 0 = {}, -0 = {} } }]\n",
 		"[4.k.8.1]\n[4.k.8.01]\n[8.2.8.3]\n",
 		"[8.1.8.2]\n[8.2.8.1]\n[5.8.1]\n[5.8.01]\n",
+		"7={}",
 	} {
 		f.Add([]byte(document))
 	}
-
-	// What Decode refuses of its own, that the decoder lets through.
-	own := []string{"a table does not fit an array", "an array of ", "a local "}
 
 	f.Fuzz(func(t *testing.T, input []byte) {
 		var read map[string]any
@@ -381,7 +462,7 @@ func FuzzDecode(f *testing.F) {
 			unknown := strings.HasPrefix(said, "unknown key")
 			same := strings.HasPrefix(said, "the same key as ")
 			ours := same ||
-				slices.ContainsFunc(own, func(prefix string) bool { return strings.HasPrefix(said, prefix) })
+				slices.ContainsFunc(own(), func(prefix string) bool { return strings.HasPrefix(said, prefix) })
 
 			switch {
 			case same && !again:
