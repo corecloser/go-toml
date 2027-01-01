@@ -29,8 +29,10 @@ var (
 	errNil     = errors.New("nil")
 	errNotText = errors.New("a string that is not valid UTF-8")
 	errZone    = errors.New("a time in a zone that is not whole minutes from UTC")
+	errTime    = errors.New("a time of nanoseconds or of a precision that no time has")
 	errDeep    = errors.New("a value that holds itself, or nests past a thousand times")
 	errParted  = errors.New("a struct that does not read back as it is written")
+	errPanic   = errors.New("writing it panicked")
 )
 
 // deepest is how far into a value the encoder is let: one that holds itself has no
@@ -45,17 +47,13 @@ func Value(value any) (*syntax.Node, any, error) {
 		return nil, nil, fmt.Errorf("%w: %w", ErrValue, err)
 	}
 
-	var text bytes.Buffer
-
-	encoder := gotoml.NewEncoder(&text)
-	encoder.SetTablesInline(true)
-
-	if err := encoder.Encode(map[string]any{"v": value}); err != nil {
+	text, err := encoded(value)
+	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrValue, err)
 	}
 
 	var decoded map[string]any
-	if err := gotoml.Unmarshal(text.Bytes(), &decoded); err != nil {
+	if err = gotoml.Unmarshal(text, &decoded); err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrValue, err)
 	}
 
@@ -64,7 +62,7 @@ func Value(value any) (*syntax.Node, any, error) {
 		return nil, nil, fmt.Errorf("%w: %w", ErrValue, errNil)
 	}
 
-	root, err := syntax.Parse(text.Bytes())
+	root, err := syntax.Parse(text)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrValue, err)
 	}
@@ -80,6 +78,29 @@ func Value(value any) (*syntax.Node, any, error) {
 	}
 
 	return nil, nil, fmt.Errorf("%w: %w", ErrValue, errNil)
+}
+
+// encoded is the encoder's text of a table whose one member is value. A panic is
+// the refusal of the value: the encoder panics on a time in no zone of a precision
+// past nine digits wherever a method of the value hands it one, behind a key, an
+// embedded field or an interface, and writable cannot see into a method.
+func encoded(value any) (text []byte, err error) {
+	defer func() {
+		if caught := recover(); caught != nil {
+			text, err = nil, fmt.Errorf("%w: %v", errPanic, caught)
+		}
+	}()
+
+	var written bytes.Buffer
+
+	encoder := gotoml.NewEncoder(&written)
+	encoder.SetTablesInline(true)
+
+	if err = encoder.Encode(map[string]any{"v": value}); err != nil {
+		return nil, err //nolint:wrapcheck // Value wraps it in ErrValue, the one caller.
+	}
+
+	return written.Bytes(), nil
 }
 
 // writable refuses what the encoder writes as another value with no word of it: a
@@ -133,7 +154,7 @@ func writable(value reflect.Value, depth int) error {
 
 // atomic tells whether a value is one the encoder writes with nothing in it to
 // look at, a time or what writes itself as text, and refuses a time in a zone it
-// cannot write.
+// cannot write, and a time in no zone that it writes as another or not at all.
 func atomic(value reflect.Value) (bool, error) {
 	if at, isTime := reflect.TypeAssert[time.Time](value); isTime {
 		if _, offset := at.Zone(); offset%int(time.Minute/time.Second) != 0 {
@@ -143,10 +164,45 @@ func atomic(value reflect.Value) (bool, error) {
 		return true, nil
 	}
 
+	if at, isTime := local(value); isTime {
+		return true, fractional(at)
+	}
+
 	return textual(value.Type()), nil
 }
 
-// inside is what a struct, a map or an array holds that the encoder writes.
+// local is the time of day of a value that is a time, or a date and a time, in no
+// zone. It is read field by field, which a value under a field that is not
+// exported allows.
+func local(value reflect.Value) (reflect.Value, bool) {
+	switch value.Type() {
+	case reflect.TypeFor[gotoml.LocalTime]():
+		return value, true
+	case reflect.TypeFor[gotoml.LocalDateTime]():
+		return value.FieldByName("LocalTime"), true
+	default:
+		return reflect.Value{}, false
+	}
+}
+
+// fractional refuses a time whose fraction of a second the encoder does not write
+// as it is: nanoseconds past a second it writes as another time, negative ones it
+// leaves out, and a precision past nine digits it panics on. A precision under
+// none it writes as it writes none. The rest of a time, and a date, it writes as
+// given, and what it wrote is refused when it is read back.
+func fractional(at reflect.Value) error {
+	const digits = 9
+
+	nanosecond, precision := at.FieldByName("Nanosecond").Int(), at.FieldByName("Precision").Int()
+	if nanosecond < 0 || nanosecond >= int64(time.Second) || precision > digits {
+		return errTime
+	}
+
+	return nil
+}
+
+// inside is what a struct, a map or an array holds that the encoder writes, the
+// keys of a map among it: a key is written by its own method.
 func inside(value reflect.Value) ([]reflect.Value, error) {
 	var within []reflect.Value
 
@@ -155,7 +211,7 @@ func inside(value reflect.Value) ([]reflect.Value, error) {
 		return held(value)
 	case reflect.Map:
 		for members := value.MapRange(); members.Next(); {
-			within = append(within, members.Value())
+			within = append(within, members.Key(), members.Value())
 		}
 	case reflect.Slice, reflect.Array:
 		for index := range value.Len() {

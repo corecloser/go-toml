@@ -30,9 +30,12 @@ var (
 	// value, an element or a member of it (a field that is a nil pointer, a nil
 	// interface or a nil map is a key left out), an unsigned integer past int64, a
 	// channel, a string that is not valid UTF-8, in the value or as a key of the path
-	// it is written at, a time in a zone that is not whole minutes from UTC, a value
-	// that holds itself, a value that would leave the document with tables and arrays
-	// nested more than a hundred deep. It is the error too about a struct of a type
+	// it is written at, a time in a zone that is not whole minutes from UTC, a date or
+	// a time in no zone that is none (a thirtieth of February, nanoseconds past a
+	// second, a precision past nine digits), a value
+	// that holds itself, a value one of whose own methods panics as it is written, a
+	// value that would leave the document with tables and arrays nested more than a
+	// hundred deep. It is the error too about a struct of a type
 	// that Decode would not read back from the keys an edit writes, as the package
 	// comment says.
 	ErrValue = render.ErrValue
@@ -483,11 +486,14 @@ func (e *editing) setTable(path Path, node *syntax.Node) error {
 		return nil
 	}
 
-	if !path.last().isKey {
-		return e.fail(ErrNotFound, "no element "+path.String())
-	}
+	_, found, _ := lookup(e.before, path)
 
-	if _, found, _ := lookup(e.before, path); found {
+	switch {
+	case !path.last().isKey && found:
+		return e.fail(ErrConflict, path.parent().String()+" is written inline: a section cannot be its element")
+	case !path.last().isKey:
+		return e.fail(ErrNotFound, "no element "+path.String())
+	case found:
 		e.splice(e.index.Delete(names, -1))
 	}
 
@@ -552,6 +558,10 @@ func (e *editing) append(path Path, index int, node *syntax.Node, read any, foun
 		return e.insert(path, &syntax.Node{Kind: syntax.KindArray, Children: []*syntax.Node{
 			{Kind: syntax.KindOpenBracket, Text: []byte("[")}, node, {Kind: syntax.KindCloseBracket, Text: []byte("]")},
 		}})
+	}
+
+	if !path.last().isKey {
+		return e.fail(ErrConflict, path.String()+" is an element: an array of tables cannot be one")
 	}
 
 	return e.addSection(path, e.sectionText(element, node, true))

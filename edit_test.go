@@ -2,6 +2,7 @@ package toml_test
 
 import (
 	"bytes"
+	"encoding"
 	"errors"
 	"os"
 	"path/filepath"
@@ -523,6 +524,77 @@ func BenchmarkDeleteMembers(b *testing.B) {
 	}
 }
 
+// clocked writes itself as the date and time it embeds does, by that one's method.
+type clocked struct{ *toml.LocalDateTime }
+
+// unwritten is of a type that cannot be asked for its text. It panics by its own
+// word: a fault recovered, as a read through a nil pointer is, ends a test binary
+// on some Windows hosts (https://github.com/golang/go/issues/81238).
+type unwritten struct{}
+
+func (unwritten) MarshalText() ([]byte, error) { panic("unwritten") }
+
+// unasked is of a type that cannot be asked whether it is zero.
+type unasked struct{ N int }
+
+func (unasked) IsZero() bool { panic("unasked") }
+
+// looped holds itself and writes itself as text.
+type looped struct {
+	*looped
+
+	name string
+}
+
+func (l looped) MarshalText() ([]byte, error) { return []byte(l.name), nil }
+
+// TestSetWritesWhatWritesItselfAsTextAndHoldsItself: nothing is looked at inside a
+// value that writes itself as text, which may hold itself.
+func TestSetWritesWhatWritesItselfAsTextAndHoldsItself(t *testing.T) {
+	t.Parallel()
+
+	held := &looped{name: "a"}
+	held.looped = held
+
+	doc := parse(t, nil)
+
+	if err := doc.Set(toml.Key("z"), held); err != nil || string(doc.Bytes()) != "z = \"a\"\n" {
+		t.Errorf("Set = %v, writing %q, want z = \"a\"", err, doc.Bytes())
+	}
+}
+
+// TestSetWritesATimeInNoZoneAtItsBounds holds an edit to writing the last time in
+// no zone that the encoder writes as it is, the one of the most nanoseconds and of
+// the longest precision, and one of a precision under none, which is written as
+// one of none.
+func TestSetWritesATimeInNoZoneAtItsBounds(t *testing.T) {
+	t.Parallel()
+
+	last := toml.LocalTime{Hour: 23, Minute: 59, Second: 59, Nanosecond: 999_999_999, Precision: 9}
+	day := toml.LocalDate{Year: 2026, Month: 1, Day: 2}
+
+	for name, tc := range map[string]struct {
+		value any
+		want  string
+	}{
+		"a time":            {last, "z = 23:59:59.999999999\n"},
+		"a date-time":       {toml.LocalDateTime{LocalDate: day, LocalTime: last}, "z = 2026-01-02T23:59:59.999999999\n"},
+		"a time as a key":   {map[toml.LocalTime]int{last: 1}, "z = { \"23:59:59.999999999\" = 1 }\n"},
+		"a time embedded":   {struct{ toml.LocalTime }{last}, "z = \"23:59:59.999999999\"\n"},
+		"a precision under": {toml.LocalTime{Hour: 1, Nanosecond: 500, Precision: -1}, "z = 01:00:00.0000005\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := parse(t, nil)
+
+			if err := doc.Set(toml.Key("z"), tc.value); err != nil || string(doc.Bytes()) != tc.want {
+				t.Errorf("Set = %v, writing %q, want %q", err, doc.Bytes(), tc.want)
+			}
+		})
+	}
+}
+
 // texted is a text of its own making, which an edit writes as a string.
 type texted string
 
@@ -855,6 +927,126 @@ func TestEditRefuses(t *testing.T) {
 			"a time in a zone with seconds to it, pointed at",
 			func(d *toml.Document) error { return d.Set(toml.Key("z"), &odd) },
 			toml.ErrValue,
+		},
+		{
+			"a time of more nanoseconds than a second has",
+			func(d *toml.Document) error {
+				return d.Set(toml.Key("z"), toml.LocalTime{Hour: 1, Nanosecond: 2_000_000_000})
+			},
+			toml.ErrValue,
+		},
+		{
+			"a time of nanoseconds under none",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), toml.LocalTime{Hour: 1, Nanosecond: -5}) },
+			toml.ErrValue,
+		},
+		{
+			"a time of a precision past its nanoseconds",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), toml.LocalTime{Hour: 1, Precision: 10}) },
+			toml.ErrValue,
+		},
+		{
+			"a time of one nanosecond more than a second has",
+			func(d *toml.Document) error {
+				return d.Set(toml.Key("z"), toml.LocalTime{Hour: 1, Nanosecond: 1_000_000_000})
+			},
+			toml.ErrValue,
+		},
+		{
+			"a time of a precision past its nanoseconds, as a key",
+			func(d *toml.Document) error {
+				return d.Set(toml.Key("z"), map[toml.LocalTime]int{{Hour: 1, Precision: 10}: 1})
+			},
+			toml.ErrValue,
+		},
+		{
+			"a date-time of a precision past its nanoseconds, as a key",
+			func(d *toml.Document) error {
+				return d.SetTable(
+					toml.Key("z"),
+					map[toml.LocalDateTime]int{{Precision: 10}: 1},
+				)
+			},
+			toml.ErrValue,
+		},
+		{
+			"a time of a precision past its nanoseconds, embedded",
+			func(d *toml.Document) error {
+				return d.Set(toml.Key("z"), struct{ toml.LocalTime }{toml.LocalTime{Hour: 1, Precision: 10}})
+			},
+			toml.ErrValue,
+		},
+		{
+			"a date-time of a precision past its nanoseconds, embedded twice and pointed at",
+			func(d *toml.Document) error {
+				return d.Append(
+					toml.Key("list"),
+					struct{ clocked }{clocked{&toml.LocalDateTime{Year: 2026, Month: 1, Day: 2, Precision: 10}}},
+				)
+			},
+			toml.ErrValue,
+		},
+		{
+			"a date-time of a precision past its nanoseconds, in a table",
+			func(d *toml.Document) error {
+				return d.Set(
+					toml.Key("z"),
+					map[string]any{"at": []toml.LocalDateTime{{Year: 2026, Month: 1, Day: 2, Precision: 12}}},
+				)
+			},
+			toml.ErrValue,
+		},
+		{
+			"a time of a precision past its nanoseconds, behind an interface a struct embeds",
+			func(d *toml.Document) error {
+				return d.Set(
+					toml.Key("z"),
+					struct{ encoding.TextMarshaler }{toml.LocalTime{Hour: 1, Precision: 10}},
+				)
+			},
+			toml.ErrValue,
+		},
+		{
+			"a value whose method to write itself panics",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), unwritten{}) },
+			toml.ErrValue,
+		},
+		{
+			"a field left out when zero, of a type whose IsZero panics",
+			func(d *toml.Document) error {
+				return d.Set(toml.Key("z"), struct {
+					//revive:disable-next-line:struct-tag // go-toml's own option, which revive does not know.
+					At unasked `toml:",omitzero"`
+				}{})
+			},
+			toml.ErrValue,
+		},
+		{
+			"a date no calendar has",
+			func(d *toml.Document) error {
+				return d.Set(toml.Key("z"), toml.LocalDate{Year: 2026, Month: 2, Day: 30})
+			},
+			toml.ErrValue,
+		},
+		{
+			"a channel",
+			func(d *toml.Document) error { return d.Set(toml.Key("z"), make(chan int)) },
+			toml.ErrValue,
+		},
+		{
+			"a table as the element past an array of tables' last",
+			func(d *toml.Document) error { return d.Append(toml.Key("bin").Index(1), map[string]any{"n": 2}) },
+			toml.ErrConflict,
+		},
+		{
+			"a section as the element of an array written inline",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("list").Index(0), map[string]any{"n": 2}) },
+			toml.ErrConflict,
+		},
+		{
+			"a section as an element past an array's last",
+			func(d *toml.Document) error { return d.SetTable(toml.Key("list").Index(1), map[string]any{"n": 2}) },
+			toml.ErrNotFound,
 		},
 		{
 			"a time in a zone with seconds to it, in an array",
@@ -1311,5 +1503,29 @@ func TestARefusedEditIsAnError(t *testing.T) {
 				t.Errorf("Key = %q, want %q", got, test.key)
 			}
 		})
+	}
+}
+
+// TestAPathIsSpelledAsTOMLSpellsKeys holds String to a path a reader can find in the
+// document: a key bare where TOML takes it bare and quoted where it does not, an
+// index in brackets.
+func TestAPathIsSpelledAsTOMLSpellsKeys(t *testing.T) {
+	t.Parallel()
+
+	for want, path := range map[string]toml.Path{
+		"":                       toml.Key(),
+		"a":                      toml.Key("a"),
+		"a.b-c.d_1":              toml.Key("a", "b-c", "d_1"),
+		`a."b c"[3].d`:           toml.Key("a", "b c").Index(3).Key("d"),
+		`""`:                     toml.Key(""),
+		`"a.b"."é"`:              toml.Key("a.b", "é"),
+		`"say \"hi\"\n"`:         toml.Key("say \"hi\"\n"),
+		"bin[0][12]":             toml.Key("bin").Index(0).Index(12),
+		"[2].a":                  toml.Key().Index(2).Key("a"),
+		`tools."go.mod".version`: toml.Key("tools").Key("go.mod", "version"),
+	} {
+		if got := path.String(); got != want {
+			t.Errorf("String() = %s, want %s", got, want)
+		}
 	}
 }

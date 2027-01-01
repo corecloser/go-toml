@@ -167,8 +167,19 @@ func held(value reflect.Value) ([]reflect.Value, error) {
 
 	for _, described := range fields {
 		within := reach(value, described.index)
-		if unset(within) || described.omitZero && zero(within) {
+		if unset(within) {
 			continue
+		}
+
+		if described.omitZero {
+			left, err := zero(within)
+			if err != nil {
+				return nil, err
+			}
+
+			if left {
+				continue
+			}
 		}
 
 		written = append(written, within)
@@ -207,13 +218,15 @@ func unset(value reflect.Value) bool {
 
 // zero tells whether the encoder leaves a field out as zero: by what its type
 // answers when it has an IsZero, on the value or on a pointer to it, and by its
-// being the zero of its type when it has none.
-func zero(value reflect.Value) bool {
+// being the zero of its type when it has none. An IsZero that panics is the
+// refusal of the value, as the panic of the method that writes one is (encoded):
+// it is the one method of a value that is called here before the encoder.
+func zero(value reflect.Value) (left bool, err error) {
 	answers := reflect.TypeFor[zeroer]()
 
 	switch {
 	case !value.Type().Implements(answers) && !reflect.PointerTo(value.Type()).Implements(answers):
-		return value.IsZero()
+		return value.IsZero(), nil
 	case !value.Type().Implements(answers):
 		// The method is on the pointer, and a field need not have an address.
 		addressed := reflect.New(value.Type())
@@ -223,7 +236,13 @@ func zero(value reflect.Value) bool {
 
 	asked, _ := reflect.TypeAssert[zeroer](value)
 
-	return asked.IsZero()
+	defer func() {
+		if caught := recover(); caught != nil {
+			left, err = false, fmt.Errorf("%w: %v", errPanic, caught)
+		}
+	}()
+
+	return asked.IsZero(), nil
 }
 
 // textual tells whether a type writes itself as text, on the value or on a
